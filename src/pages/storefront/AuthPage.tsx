@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Boxes, Shield, User, ArrowRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useDocumentMeta } from '../../hooks/useDocumentMeta';
@@ -8,8 +8,12 @@ import { FormField, SegmentedTabs } from '../../components/ui/Primitives';
 export const AuthPage: React.FC = () => {
   const { db, mode, login, register, quickSwitchDemoUser } = useApp();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<'login' | 'register'>('login');
+  const tab: 'login' | 'register' = searchParams.get('mode') === 'register' ? 'register' : 'login';
+  const setTab = (next: 'login' | 'register') => {
+    setSearchParams(next === 'login' ? {} : { mode: 'register' }, { replace: true });
+  };
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,7 +50,7 @@ export const AuthPage: React.FC = () => {
             <Boxes aria-hidden="true" className="h-5 w-5" strokeWidth={2.2} />
           </div>
           <div>
-            <h1 className="font-display text-xl font-extrabold text-[var(--ink-primary)]">
+            <h1 translate="no" className="font-display text-xl font-extrabold text-[var(--ink-primary)]">
               {db.settings.brandName}
             </h1>
             <p className="font-mono-code text-xs text-[var(--accent-primary-text)]">
@@ -76,12 +80,13 @@ export const AuthPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="fullName"
                   type="text"
                   required
                   autoComplete="name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nguyễn Văn A"
+                  placeholder="Nguyễn Văn A…"
                   className="aurora-input h-11 w-full px-3.5 text-sm"
                 />
               )}
@@ -92,7 +97,10 @@ export const AuthPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="email"
                 type="email"
+                inputMode="email"
+                spellCheck={false}
                 required
                 autoComplete="email"
                 value={email}
@@ -107,13 +115,14 @@ export const AuthPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="password"
                 type="password"
                 required
                 minLength={6}
                 autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Tối thiểu 6 ký tự"
+                placeholder="Tối thiểu 6 ký tự…"
                 className="aurora-input h-11 w-full px-3.5 text-sm"
               />
             )}
@@ -133,7 +142,15 @@ export const AuthPage: React.FC = () => {
             disabled={submitting}
             className="btn-aurora flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold disabled:opacity-60"
           >
-            <span>{tab === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</span>
+            <span>
+              {submitting
+                ? tab === 'login'
+                  ? 'Đang đăng nhập…'
+                  : 'Đang tạo tài khoản…'
+                : tab === 'login'
+                  ? 'Đăng nhập'
+                  : 'Tạo tài khoản'}
+            </span>
             <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </form>

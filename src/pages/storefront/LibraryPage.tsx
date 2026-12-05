@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Download,
   History,
@@ -30,7 +30,11 @@ import {
 export const LibraryPage: React.FC = () => {
   const { db, currentUser, productByIdMap, releasesByProductIdMap, downloadRelease } = useApp();
   const { pushToast } = useToasts();
-  const [activeTab, setActiveTab] = useState<'library' | 'orders'>('library');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: 'library' | 'orders' = searchParams.get('tab') === 'orders' ? 'orders' : 'library';
+  const setActiveTab = (next: 'library' | 'orders') => {
+    setSearchParams(next === 'library' ? {} : { tab: next }, { replace: true });
+  };
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
   const [copiedSha, setCopiedSha] = useState<string | null>(null);
 
@@ -151,6 +155,8 @@ export const LibraryPage: React.FC = () => {
                         alt={product.name}
                         width={128}
                         height={80}
+                        loading="lazy"
+                        decoding="async"
                         className="hidden h-20 w-32 shrink-0 rounded-xl border border-[var(--border-subtle)] object-cover sm:block"
                       />
                       <div className="min-w-0">
@@ -276,7 +282,7 @@ export const LibraryPage: React.FC = () => {
                               ) : (
                                 <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
-                              <span>SHA-256: {rel.sha256.slice(0, 18)}...</span>
+                              <span translate="no">SHA-256: {rel.sha256.slice(0, 18)}…</span>
                             </button>
                           </div>
                         </div>

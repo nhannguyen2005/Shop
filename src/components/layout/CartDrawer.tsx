@@ -192,7 +192,7 @@ export const CartDrawer: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="overscroll-contain flex-1 overflow-y-auto px-5 py-4">
           {items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)]">
@@ -237,7 +237,10 @@ export const CartDrawer: React.FC = () => {
                       <span className="text-xs text-[var(--ink-muted)]">
                         {CATEGORY_LABELS[item.category]}
                       </span>
-                      <span className="font-mono-code text-xs font-semibold text-[var(--accent-primary-text)]">
+                      <span
+                        translate="no"
+                        className="font-mono-code text-xs font-semibold text-[var(--accent-primary-text)]"
+                      >
                         {item.currentVersion}
                       </span>
                       <ToolStatusBadge status={item.status} display="code" />
@@ -264,10 +267,13 @@ export const CartDrawer: React.FC = () => {
                     />
                     <input
                       id={couponFieldId}
+                      name="couponCode"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                      placeholder="Nhập mã coupon..."
+                      placeholder="Nhập mã coupon… (VD: PRO20)"
                       className="aurora-input h-10 w-full pr-3 pl-9 font-mono-code text-sm font-semibold uppercase placeholder:font-sans placeholder:font-normal placeholder:normal-case"
                     />
                   </div>
@@ -299,7 +305,7 @@ export const CartDrawer: React.FC = () => {
         </div>
 
         {items.length > 0 ? (
-          <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-5 py-4">
+          <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between text-[var(--ink-muted)]">
                 <span>Tạm tính</span>
@@ -369,7 +375,7 @@ export const CartDrawer: React.FC = () => {
                   {!currentUser
                     ? 'Đăng nhập để thanh toán'
                     : submitting
-                      ? 'Đang xử lý...'
+                      ? 'Đang xử lý…'
                       : `Thanh toán ${formatVND(totalAmount)}`}
                 </span>
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />

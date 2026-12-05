@@ -13,6 +13,7 @@ export const AdminCouponsPage: React.FC = () => {
   const { db, saveCoupon, toggleCouponActive, deleteCoupon } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Coupon | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Coupon | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState<CouponFormInput>({
@@ -137,11 +138,7 @@ export const AdminCouponsPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`Xóa mã giảm giá ${cpn.code}?`)) {
-                        void deleteCoupon(cpn.id);
-                      }
-                    }}
+                    onClick={() => setDeleteTarget(cpn)}
                     aria-label={`Xóa mã ${cpn.code}`}
                     className="btn-boutique flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:border-[var(--status-danger-border)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                   >
@@ -204,11 +201,14 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="code"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   required
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-                  placeholder="VD: TET2026"
+                  placeholder="VD: TET2026…"
                   className="aurora-input h-10 w-full px-3 font-mono-code text-sm uppercase"
                 />
               )}
@@ -217,6 +217,7 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <select
                   {...props}
+                  name="discountType"
                   value={form.discountType}
                   onChange={(e) =>
                     setForm({ ...form, discountType: e.target.value as CouponDiscountType })
@@ -234,11 +235,13 @@ export const AdminCouponsPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="description"
                 type="text"
+                autoComplete="off"
                 required
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="VD: Giảm 15% cho đơn mua từ 2 tool trở lên"
+                placeholder="VD: Giảm 15% cho đơn mua từ 2 tool trở lên…"
                 className="aurora-input h-10 w-full px-3 text-sm"
               />
             )}
@@ -254,7 +257,10 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="discountValue"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={1}
                   max={form.discountType === 'percent' ? 95 : undefined}
                   required
@@ -268,7 +274,10 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="minOrderAmount"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={0}
                   step={10000}
                   value={form.minOrderAmount}
@@ -285,7 +294,10 @@ export const AdminCouponsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="maxDiscountAmount"
                     type="number"
+                    inputMode="numeric"
+                    autoComplete="off"
                     min={0}
                     step={10000}
                     value={form.maxDiscountAmount ?? ''}
@@ -304,7 +316,10 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="maxUses"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={1}
                   required
                   value={form.maxUses}
@@ -317,6 +332,7 @@ export const AdminCouponsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="expiresAt"
                   type="date"
                   required
                   value={form.expiresAt}
@@ -349,6 +365,46 @@ export const AdminCouponsPage: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Xác nhận xóa mã giảm giá"
+        subtitle="Khách hàng sẽ không thể áp dụng mã này cho các đơn hàng mới."
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Bạn có chắc chắn muốn xóa mã giảm giá{' '}
+              <strong translate="no" className="font-mono-code text-[var(--ink-primary)]">
+                {deleteTarget.code}
+              </strong>
+              ?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteTarget.id;
+                  setDeleteTarget(null);
+                  void deleteCoupon(id);
+                }}
+                className="btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]"
+              >
+                Xóa mã giảm giá
+              </button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

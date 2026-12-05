@@ -26,6 +26,7 @@ import {
   CATEGORY_LABELS,
   formatCompactVND,
   formatDateTime,
+  formatDayMonth,
   formatVND,
 } from '../../lib/format';
 import { ToolStatusBadge } from '../../components/ui/Badge';
@@ -95,7 +96,7 @@ export const AdminOverviewPage: React.FC = () => {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       const key = d.toISOString().slice(0, 10);
-      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = formatDayMonth(d);
       days.push({ dateKey: key, label, doanhThu: 0, napVi: 0 });
     }
     const dayMap = new Map(days.map((x) => [x.dateKey, x]));

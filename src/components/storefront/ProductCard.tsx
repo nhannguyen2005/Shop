@@ -43,6 +43,7 @@ export const ProductCard = memo(function ProductCard({
             width={760}
             height={440}
             loading="eager"
+            fetchPriority="high"
             className="media-zoom h-full w-full object-cover"
           />
           <div className="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-2">
@@ -70,7 +71,9 @@ export const ProductCard = memo(function ProductCard({
               <div className="flex items-center gap-2">
                 <Badge tone="neutral">{CATEGORY_LABELS[product.category]}</Badge>
                 <Badge tone="brand">
-                  <span className="font-mono-code">{product.currentVersion}</span>
+                  <span translate="no" className="font-mono-code">
+                    {product.currentVersion}
+                  </span>
                 </Badge>
               </div>
               <span className="font-mono-code text-xs text-[var(--ink-muted)]">
@@ -178,7 +181,10 @@ export const ProductCard = memo(function ProductCard({
           <ToolStatusBadge status={product.status} display="code" />
         </div>
         <div className="absolute top-3 right-3">
-          <span className="rounded-full border border-[var(--accent-primary-border)] bg-white/90 px-2.5 py-0.5 font-mono-code text-xs font-semibold text-[var(--accent-primary-text)] shadow-2xs backdrop-blur-md">
+          <span
+            translate="no"
+            className="rounded-full border border-[var(--accent-primary-border)] bg-white/90 px-2.5 py-0.5 font-mono-code text-xs font-semibold text-[var(--accent-primary-text)] shadow-2xs backdrop-blur-md"
+          >
             {product.currentVersion}
           </span>
         </div>
@@ -207,12 +213,12 @@ export const ProductCard = memo(function ProductCard({
           {product.shortDescription}
         </p>
 
-        <div className="mt-3 text-xs text-[var(--ink-muted)]">
+        <div className="mt-3 mb-5 text-xs text-[var(--ink-muted)]">
           Hỗ trợ:{' '}
           <span className="font-semibold text-[var(--ink-secondary)]">{product.targetName}</span>
         </div>
 
-        <div className="mt-auto flex items-end justify-between gap-3 border-t border-[var(--border-subtle)] pt-4 mt-5">
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
           <div>
             <span className="font-mono-code text-lg font-bold text-[var(--ink-primary)] tabular-nums">
               {formatVND(product.price)}
@@ -275,7 +281,10 @@ export const ProductCompactRow = memo(function ProductCompactRow({
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">{product.name}</p>
         <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
-          <span className="font-mono-code font-semibold text-[var(--accent-primary-text)]">
+          <span
+            translate="no"
+            className="font-mono-code font-semibold text-[var(--accent-primary-text)]"
+          >
             {product.currentVersion}
           </span>
           <span className="truncate">{CATEGORY_LABELS[product.category]}</span>

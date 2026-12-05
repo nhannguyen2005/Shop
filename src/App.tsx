@@ -44,7 +44,7 @@ const RouteFallback: React.FC = () => (
     role="status"
     className="flex min-h-[60vh] items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--ink-muted)]"
   >
-    Đang tải giao diện...
+    Đang tải giao diện…
   </div>
 );
 

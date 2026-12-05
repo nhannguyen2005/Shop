@@ -48,6 +48,17 @@ export function formatDateTime(iso: string): string {
   }
 }
 
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat('vi-VN').format(value);
+}
+
+export function formatDayMonth(date: Date): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+  }).format(date);
+}
+
 export function formatDate(iso: string): string {
   try {
     return new Intl.DateTimeFormat('vi-VN', {

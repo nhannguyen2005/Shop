@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, X, RotateCcw, Wallet, Receipt, BookOpen } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -26,9 +27,18 @@ const DEPOSIT_FILTER_OPTIONS = [
   { key: 'rejected', label: 'Từ chối' },
 ] as const;
 
+const VALID_TABS = new Set<string>(['deposits', 'orders', 'ledger']);
+
 export const AdminTransactionsPage: React.FC = () => {
   const { db, approveDeposit, rejectDeposit, refundOrder } = useApp();
-  const [tab, setTab] = useState<'deposits' | 'orders' | 'ledger'>('deposits');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab') ?? 'deposits';
+  const tab: 'deposits' | 'orders' | 'ledger' = VALID_TABS.has(rawTab)
+    ? (rawTab as 'deposits' | 'orders' | 'ledger')
+    : 'deposits';
+  const setTab = (next: 'deposits' | 'orders' | 'ledger') => {
+    setSearchParams(next === 'deposits' ? {} : { tab: next }, { replace: true });
+  };
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [depFilter, setDepFilter] = useState<DepositStatus | 'all'>('all');
@@ -139,7 +149,7 @@ export const AdminTransactionsPage: React.FC = () => {
           value={search}
           onChange={setSearch}
           label="Tìm mã giao dịch, nội dung chuyển khoản hoặc email khách"
-          placeholder="Tìm mã giao dịch, nội dung CK, email khách..."
+          placeholder="Tìm mã giao dịch, nội dung CK, email khách…"
         />
 
         {tab === 'deposits' ? (
@@ -164,6 +174,7 @@ export const AdminTransactionsPage: React.FC = () => {
 
         {tab === 'ledger' ? (
           <select
+            name="txFilter"
             aria-label="Lọc loại giao dịch"
             value={txFilter}
             onChange={(e) => setTxFilter(e.target.value as TransactionType | 'all')}
@@ -420,6 +431,8 @@ export const AdminTransactionsPage: React.FC = () => {
             {(props) => (
               <textarea
                 {...props}
+                name="rejectReason"
+                autoComplete="off"
                 rows={3}
                 required
                 value={rejectReason}
@@ -468,7 +481,9 @@ export const AdminTransactionsPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="refundReason"
                 type="text"
+                autoComplete="off"
                 required
                 value={refundReason}
                 onChange={(e) => setRefundReason(e.target.value)}

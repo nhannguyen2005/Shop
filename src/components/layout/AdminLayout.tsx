@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -23,6 +23,18 @@ export const AdminLayout: React.FC = () => {
   const { db, mode, currentUser, logout, quickSwitchDemoUser } = useApp();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
 
   useDocumentMeta({
     title: `Quản trị — ${db.settings.brandName}`,
@@ -99,10 +111,16 @@ export const AdminLayout: React.FC = () => {
             <Boxes aria-hidden="true" className="h-4 w-4" strokeWidth={2.2} />
           </div>
           <div>
-            <p className="font-display text-sm font-extrabold leading-tight text-[var(--ink-primary)]">
+            <p
+              translate="no"
+              className="font-display text-sm font-extrabold leading-tight text-[var(--ink-primary)]"
+            >
               {db.settings.brandName}
             </p>
-            <p className="font-mono-code text-[10px] font-semibold tracking-wider text-[var(--accent-primary-text)]">
+            <p
+              translate="no"
+              className="font-mono-code text-[10px] font-semibold tracking-wider text-[var(--accent-primary-text)]"
+            >
               ADMIN CONSOLE
             </p>
           </div>
@@ -200,7 +218,12 @@ export const AdminLayout: React.FC = () => {
             if (e.target === e.currentTarget) setSidebarOpen(false);
           }}
         >
-          <div className="w-64 max-w-[85vw] border-r border-[var(--border-subtle)]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu điều hướng quản trị"
+            className="overscroll-contain w-64 max-w-[85vw] border-r border-[var(--border-subtle)]"
+          >
             {sidebarContent}
           </div>
         </div>
@@ -240,7 +263,7 @@ export const AdminLayout: React.FC = () => {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-6xl">
             <Outlet />
           </div>

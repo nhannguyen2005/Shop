@@ -35,6 +35,7 @@ export const AdminUsersPage: React.FC = () => {
   const [adjustError, setAdjustError] = useState<string | null>(null);
 
   const [inspectTarget, setInspectTarget] = useState<UserProfile | null>(null);
+  const [banConfirmTarget, setBanConfirmTarget] = useState<UserProfile | null>(null);
 
   const orderStatsByUserId = useMemo(() => {
     const map = new Map<string, { count: number; totalSpent: number }>();
@@ -99,7 +100,7 @@ export const AdminUsersPage: React.FC = () => {
           value={search}
           onChange={setSearch}
           label="Tìm khách hàng theo tên hoặc email"
-          placeholder="Tìm theo tên hoặc email khách hàng..."
+          placeholder="Tìm theo tên hoặc email khách hàng…"
         />
 
         <div className="flex gap-1.5" role="group" aria-label="Lọc vai trò tài khoản">
@@ -161,6 +162,7 @@ export const AdminUsersPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3.5">
                       <select
+                        name={`role-${user.id}`}
                         aria-label={`Vai trò của ${user.fullName}`}
                         disabled={isSelf}
                         value={user.role}
@@ -214,7 +216,7 @@ export const AdminUsersPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={isSelf}
-                          onClick={() => void toggleUserBan(user.id)}
+                          onClick={() => setBanConfirmTarget(user)}
                           aria-label={
                             user.status === 'active'
                               ? `Khóa tài khoản ${user.fullName}`
@@ -283,7 +285,10 @@ export const AdminUsersPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="adjustAmount"
                 type="number"
+                inputMode="numeric"
+                autoComplete="off"
                 min={1000}
                 step={1000}
                 required
@@ -298,11 +303,13 @@ export const AdminUsersPage: React.FC = () => {
             {(props) => (
               <input
                 {...props}
+                name="adjustNote"
                 type="text"
+                autoComplete="off"
                 required
                 value={adjustNote}
                 onChange={(e) => setAdjustNote(e.target.value)}
-                placeholder="VD: Cộng thưởng giới thiệu / Đối soát chuyển khoản thủ công"
+                placeholder="VD: Cộng thưởng giới thiệu / Đối soát chuyển khoản thủ công…"
                 className="aurora-input h-10 w-full px-3 text-sm"
               />
             )}
@@ -424,6 +431,59 @@ export const AdminUsersPage: React.FC = () => {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(banConfirmTarget)}
+        onClose={() => setBanConfirmTarget(null)}
+        title={
+          banConfirmTarget?.status === 'active'
+            ? 'Xác nhận khóa tài khoản'
+            : 'Xác nhận mở khóa tài khoản'
+        }
+        subtitle={
+          banConfirmTarget?.status === 'active'
+            ? 'Người dùng bị khóa sẽ không thể mua hàng, tạo lệnh nạp hay tải tệp phát hành.'
+            : 'Người dùng sẽ được khôi phục đầy đủ quyền truy cập cửa hàng và kho tải.'
+        }
+        maxWidthClass="max-w-md"
+      >
+        {banConfirmTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--ink-secondary)]">
+              {banConfirmTarget.status === 'active' ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}{' '}
+              <strong className="text-[var(--ink-primary)]">{banConfirmTarget.fullName}</strong> (
+              <span translate="no" className="font-mono-code text-xs">
+                {banConfirmTarget.email}
+              </span>
+              )?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBanConfirmTarget(null)}
+                className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = banConfirmTarget.id;
+                  setBanConfirmTarget(null);
+                  void toggleUserBan(id);
+                }}
+                className={
+                  banConfirmTarget.status === 'active'
+                    ? 'btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]'
+                    : 'btn-aurora h-9 rounded-xl px-4 text-xs font-semibold'
+                }
+              >
+                {banConfirmTarget.status === 'active' ? 'Xác nhận khóa' : 'Xác nhận mở khóa'}
+              </button>
             </div>
           </div>
         ) : null}

@@ -15,7 +15,13 @@ import {
 import { useApp, useCart } from '../../context/AppContext';
 import { useToasts } from '../../context/ToastContext';
 import { useDocumentMeta } from '../../hooks/useDocumentMeta';
-import { CATEGORY_LABELS, formatDateTime, formatVND, TOOL_STATUS_META } from '../../lib/format';
+import {
+  CATEGORY_LABELS,
+  formatDateTime,
+  formatNumber,
+  formatVND,
+  TOOL_STATUS_META,
+} from '../../lib/format';
 import { Badge, ToolStatusBadge } from '../../components/ui/Badge';
 
 export const ProductDetailPage: React.FC = () => {
@@ -122,6 +128,8 @@ export const ProductDetailPage: React.FC = () => {
                 alt={`Ảnh giao diện phần mềm ${product.name}`}
                 width={960}
                 height={540}
+                loading="eager"
+                fetchPriority="high"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -273,11 +281,16 @@ export const ProductDetailPage: React.FC = () => {
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--ink-muted)]">
                       <div className="flex flex-wrap items-center gap-3">
-                        <span className="inline-flex items-center gap-1.5 font-mono-code font-medium text-[var(--ink-secondary)]">
+                        <span
+                          translate="no"
+                          className="inline-flex items-center gap-1.5 font-mono-code font-medium text-[var(--ink-secondary)]"
+                        >
                           <FileArchive aria-hidden="true" className="h-3.5 w-3.5" />
                           {rel.fileName}
                         </span>
-                        <span className="font-mono-code">{rel.fileSize}</span>
+                        <span translate="no" className="font-mono-code">
+                          {rel.fileSize}
+                        </span>
                       </div>
                       <button
                         type="button"
@@ -289,7 +302,7 @@ export const ProductDetailPage: React.FC = () => {
                         ) : (
                           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                         )}
-                        <span>SHA-256: {rel.sha256.slice(0, 16)}...</span>
+                        <span translate="no">SHA-256: {rel.sha256.slice(0, 16)}…</span>
                       </button>
                     </div>
                   </div>
@@ -373,7 +386,7 @@ export const ProductDetailPage: React.FC = () => {
                 <div className="flex justify-between gap-3">
                   <dt className="text-[var(--ink-muted)]">Lượt tải tích lũy</dt>
                   <dd className="font-mono-code font-semibold text-[var(--ink-primary)] tabular-nums">
-                    {product.totalDownloads.toLocaleString('vi-VN')}
+                    {formatNumber(product.totalDownloads)}
                   </dd>
                 </div>
               </dl>

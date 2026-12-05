@@ -1,15 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Save, Database, RotateCcw, QrCode, Bot } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SUPPORTED_BANKS } from '../../config/site';
 import { buildVietQrUrl } from '../../lib/format';
 import { Badge } from '../../components/ui/Badge';
+import { Modal } from '../../components/ui/Modal';
 import { FormField, PageHeader } from '../../components/ui/Primitives';
 
 export const AdminSettingsPage: React.FC = () => {
   const { db, mode, updateSettings, resetDemoData } = useApp();
   const [form, setForm] = useState(db.settings);
   const [qrFailed, setQrFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+
+  const isDirty = useMemo(
+    () =>
+      form.brandName !== db.settings.brandName ||
+      form.tagline !== db.settings.tagline ||
+      form.announcement !== db.settings.announcement ||
+      form.supportTelegram !== db.settings.supportTelegram ||
+      form.supportDiscord !== db.settings.supportDiscord ||
+      form.bankCode !== db.settings.bankCode ||
+      form.accountNo !== db.settings.accountNo ||
+      form.accountName !== db.settings.accountName ||
+      form.transferPrefix !== db.settings.transferPrefix,
+    [form, db.settings],
+  );
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const previewQrUrl = useMemo(
     () =>
@@ -25,7 +51,9 @@ export const AdminSettingsPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     await updateSettings(form);
+    setSaving(false);
   };
 
   return (
@@ -47,7 +75,9 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="brandName"
                     type="text"
+                    autoComplete="off"
                     required
                     value={form.brandName}
                     onChange={(e) => setForm({ ...form, brandName: e.target.value })}
@@ -59,7 +89,9 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="tagline"
                     type="text"
+                    autoComplete="off"
                     value={form.tagline}
                     onChange={(e) => setForm({ ...form, tagline: e.target.value })}
                     className="aurora-input h-10 w-full px-3 text-sm"
@@ -72,7 +104,9 @@ export const AdminSettingsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="announcement"
                   type="text"
+                  autoComplete="off"
                   value={form.announcement}
                   onChange={(e) => setForm({ ...form, announcement: e.target.value })}
                   className="aurora-input h-10 w-full px-3 text-sm"
@@ -85,7 +119,10 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="supportTelegram"
                     type="url"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.supportTelegram}
                     onChange={(e) => setForm({ ...form, supportTelegram: e.target.value })}
                     className="aurora-input h-10 w-full px-3 text-sm"
@@ -96,7 +133,10 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="supportDiscord"
                     type="url"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.supportDiscord}
                     onChange={(e) => setForm({ ...form, supportDiscord: e.target.value })}
                     className="aurora-input h-10 w-full px-3 text-sm"
@@ -116,6 +156,7 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <select
                     {...props}
+                    name="bankCode"
                     value={form.bankCode}
                     onChange={(e) => {
                       const bank = SUPPORTED_BANKS.find((b) => b.code === e.target.value);
@@ -140,7 +181,11 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="accountNo"
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    spellCheck={false}
                     required
                     value={form.accountNo}
                     onChange={(e) => {
@@ -158,7 +203,10 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="accountName"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
                     required
                     value={form.accountName}
                     onChange={(e) => {
@@ -173,7 +221,10 @@ export const AdminSettingsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="transferPrefix"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
                     required
                     value={form.transferPrefix}
                     onChange={(e) =>
@@ -191,10 +242,11 @@ export const AdminSettingsPage: React.FC = () => {
             <div className="pt-2">
               <button
                 type="submit"
-                className="btn-aurora inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold"
+                disabled={saving}
+                className="btn-aurora inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-60"
               >
                 <Save aria-hidden="true" className="h-4 w-4" />
-                <span>Lưu cấu hình</span>
+                <span>{saving ? 'Đang lưu cấu hình…' : 'Lưu cấu hình'}</span>
               </button>
             </div>
           </div>
@@ -213,6 +265,7 @@ export const AdminSettingsPage: React.FC = () => {
                   alt={`Xem trước mã VietQR ngân hàng ${form.bankCode}`}
                   width={200}
                   height={200}
+                  decoding="async"
                   onError={() => setQrFailed(true)}
                   className="aspect-square w-full rounded-xl bg-white object-contain"
                 />
@@ -255,13 +308,7 @@ export const AdminSettingsPage: React.FC = () => {
             {mode === 'demo' ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (
-                    window.confirm('Khôi phục toàn bộ dữ liệu mẫu Demo về trạng thái ban đầu?')
-                  ) {
-                    resetDemoData();
-                  }
-                }}
+                onClick={() => setResetModalOpen(true)}
                 className="btn-boutique flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold"
               >
                 <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -296,6 +343,39 @@ export const AdminSettingsPage: React.FC = () => {
           </div>
         </div>
       </form>
+
+      <Modal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        title="Khôi phục dữ liệu mẫu Demo"
+        subtitle="Toàn bộ thay đổi sản phẩm, giao dịch và cài đặt thử nghiệm trong LocalStorage sẽ trở về mặc định."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--ink-secondary)]">
+            Bạn có chắc chắn muốn đặt lại toàn bộ dữ liệu Demo về trạng thái ban đầu?
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setResetModalOpen(false)}
+              className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setResetModalOpen(false);
+                resetDemoData();
+              }}
+              className="btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]"
+            >
+              Khôi phục dữ liệu mẫu
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -1,5 +1,5 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useDeferredValue, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ShieldCheck,
   QrCode,
@@ -34,14 +34,59 @@ const STATUS_OPTIONS = [
   { key: 'maintenance', label: 'Maintenance' },
 ] as const;
 
+const VALID_CATEGORIES = new Set<string>(CATEGORY_OPTIONS);
+const VALID_STATUSES = new Set<string>(['all', 'undetected', 'updating', 'maintenance']);
+const VALID_SORTS = new Set<string>(['popular', 'updated', 'price_asc', 'price_desc']);
+
 export const HomePage: React.FC = () => {
   const { db } = useApp();
-  const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const search = searchParams.get('q') ?? '';
   const deferredSearch = useDeferredValue(search);
-  const [category, setCategory] = useState<ProductCategory | 'all'>('all');
-  const [statusFilter, setStatusFilter] = useState<ToolStatus | 'all'>('all');
-  const [sortBy, setSortBy] = useState<'popular' | 'updated' | 'price_asc' | 'price_desc'>(
-    'updated',
+
+  const rawCat = searchParams.get('cat') ?? 'all';
+  const category: ProductCategory | 'all' = VALID_CATEGORIES.has(rawCat)
+    ? (rawCat as ProductCategory | 'all')
+    : 'all';
+
+  const rawStatus = searchParams.get('status') ?? 'all';
+  const statusFilter: ToolStatus | 'all' = VALID_STATUSES.has(rawStatus)
+    ? (rawStatus as ToolStatus | 'all')
+    : 'all';
+
+  const rawSort = searchParams.get('sort') ?? 'updated';
+  const sortBy: 'popular' | 'updated' | 'price_asc' | 'price_desc' = VALID_SORTS.has(rawSort)
+    ? (rawSort as 'popular' | 'updated' | 'price_asc' | 'price_desc')
+    : 'updated';
+
+  const updateParam = useCallback(
+    (key: string, value: string, defaultValue: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (!value || value === defaultValue) next.delete(key);
+          else next.set(key, value);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const setSearch = useCallback((v: string) => updateParam('q', v, ''), [updateParam]);
+  const setCategory = useCallback(
+    (v: ProductCategory | 'all') => updateParam('cat', v, 'all'),
+    [updateParam],
+  );
+  const setStatusFilter = useCallback(
+    (v: ToolStatus | 'all') => updateParam('status', v, 'all'),
+    [updateParam],
+  );
+  const setSortBy = useCallback(
+    (v: 'popular' | 'updated' | 'price_asc' | 'price_desc') => updateParam('sort', v, 'updated'),
+    [updateParam],
   );
 
   useDocumentMeta({
@@ -237,6 +282,8 @@ export const HomePage: React.FC = () => {
                     alt={spotlightProduct.name}
                     width={520}
                     height={230}
+                    loading="eager"
+                    fetchPriority="high"
                     className="media-zoom h-40 w-full object-cover"
                   />
                   <div className="absolute top-2.5 right-2.5">
@@ -286,7 +333,7 @@ export const HomePage: React.FC = () => {
                 value={search}
                 onChange={setSearch}
                 label="Tìm kiếm tool, mod game hoặc tính năng"
-                placeholder="Tìm tên tool, game, tính năng..."
+                placeholder="Tìm tên tool, game, tính năng…"
                 className="min-w-[220px] flex-1 sm:w-64 sm:flex-initial"
               />
 
@@ -296,6 +343,7 @@ export const HomePage: React.FC = () => {
                   className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--ink-muted)]"
                 />
                 <select
+                  name="sortBy"
                   aria-label="Sắp xếp sản phẩm"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
@@ -368,9 +416,7 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setSearch('');
-                    setCategory('all');
-                    setStatusFilter('all');
+                    setSearchParams({}, { replace: true });
                   }}
                   className="btn-aurora rounded-xl px-4 py-2 text-sm font-semibold"
                 >

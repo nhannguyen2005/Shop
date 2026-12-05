@@ -85,10 +85,16 @@ export const StorefrontLayout: React.FC = () => {
                 <Boxes aria-hidden="true" className="h-5 w-5" strokeWidth={2.2} />
               </div>
               <div className="leading-none">
-                <span className="font-display text-lg font-extrabold tracking-tight text-[var(--ink-primary)]">
+                <span
+                  translate="no"
+                  className="font-display text-lg font-extrabold tracking-tight text-[var(--ink-primary)]"
+                >
                   {db.settings.brandName}
                 </span>
-                <span className="mt-0.5 block font-mono-code text-[10px] font-semibold tracking-wider text-[var(--accent-primary-text)]">
+                <span
+                  translate="no"
+                  className="mt-0.5 block font-mono-code text-[10px] font-semibold tracking-wider text-[var(--accent-primary-text)]"
+                >
                   SOFTWARE STORE
                 </span>
               </div>
@@ -261,12 +267,12 @@ export const StorefrontLayout: React.FC = () => {
         ) : null}
       </header>
 
-      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <Outlet />
       </main>
 
       {/* Clean Luminous Boutique Footer */}
-      <footer className="mt-24 border-t border-[var(--border-subtle)] bg-white">
+      <footer className="mt-24 border-t border-[var(--border-subtle)] bg-white pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
             <div className="md:col-span-5">
@@ -277,7 +283,10 @@ export const StorefrontLayout: React.FC = () => {
                 >
                   <Boxes aria-hidden="true" className="h-5 w-5" strokeWidth={2.2} />
                 </div>
-                <span className="font-display text-xl font-extrabold tracking-tight text-[var(--ink-primary)]">
+                <span
+                  translate="no"
+                  className="font-display text-xl font-extrabold tracking-tight text-[var(--ink-primary)]"
+                >
                   {db.settings.brandName}
                 </span>
               </div>
@@ -335,10 +344,12 @@ export const StorefrontLayout: React.FC = () => {
                   >
                     <span>
                       Telegram:{' '}
-                      {toSafeExternalUrl(
-                        db.settings.supportTelegram,
-                        'https://t.me/modforge_support',
-                      ).replace(/^https?:\/\//, '')}
+                      <span translate="no">
+                        {toSafeExternalUrl(
+                          db.settings.supportTelegram,
+                          'https://t.me/modforge_support',
+                        ).replace(/^https?:\/\//, '')}
+                      </span>
                     </span>
                     <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
                   </a>
@@ -352,10 +363,12 @@ export const StorefrontLayout: React.FC = () => {
                   >
                     <span>
                       Discord:{' '}
-                      {toSafeExternalUrl(
-                        db.settings.supportDiscord,
-                        'https://discord.gg/modforge',
-                      ).replace(/^https?:\/\//, '')}
+                      <span translate="no">
+                        {toSafeExternalUrl(
+                          db.settings.supportDiscord,
+                          'https://discord.gg/modforge',
+                        ).replace(/^https?:\/\//, '')}
+                      </span>
                     </span>
                     <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
                   </a>

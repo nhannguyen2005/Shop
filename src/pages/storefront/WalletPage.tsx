@@ -56,6 +56,7 @@ export const WalletPage: React.FC = () => {
   const [qrError, setQrError] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [amountError, setAmountError] = useState<string | null>(null);
   const [tgLinkCode, setTgLinkCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [generatingCode, setGeneratingCode] = useState(false);
 
@@ -132,6 +133,13 @@ export const WalletPage: React.FC = () => {
   };
 
   const handleDeposit = async (autoApproveSandbox: boolean) => {
+    if (amount < MIN_DEPOSIT_AMOUNT || amount > MAX_DEPOSIT_AMOUNT) {
+      setAmountError(
+        `Vui lòng nhập số tiền nạp từ ${formatVND(MIN_DEPOSIT_AMOUNT)} đến ${formatVND(MAX_DEPOSIT_AMOUNT)}.`,
+      );
+      return;
+    }
+    setAmountError(null);
     setSubmitting(true);
     const res = await createDepositRequest(amount, transferContent, autoApproveSandbox);
     setSubmitting(false);
@@ -247,18 +255,28 @@ export const WalletPage: React.FC = () => {
               </label>
               <input
                 id={amountInputId}
+                name="amount"
                 type="number"
+                inputMode="numeric"
+                autoComplete="off"
                 min={MIN_DEPOSIT_AMOUNT}
                 max={MAX_DEPOSIT_AMOUNT}
                 step={10000}
                 value={amount}
+                aria-invalid={Boolean(amountError) || undefined}
                 onChange={(e) => {
                   const raw = Number(e.target.value);
                   setAmount(Number.isFinite(raw) ? Math.min(MAX_DEPOSIT_AMOUNT, Math.max(0, raw)) : 0);
+                  setAmountError(null);
                   setQrError(false);
                 }}
                 className="aurora-input mt-1.5 h-12 w-full px-3.5 font-mono-code text-lg font-bold tabular-nums"
               />
+              {amountError ? (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--status-danger)]">
+                  {amountError}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -291,6 +309,7 @@ export const WalletPage: React.FC = () => {
                 <span className="text-[var(--ink-muted)]">{row.label}</span>
                 <div className="flex items-center gap-2">
                   <span
+                    translate={row.key === 'acc' || row.key === 'memo' ? 'no' : undefined}
                     className={`font-semibold ${
                       row.highlight
                         ? 'rounded-lg border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] px-2.5 py-0.5 font-mono-code text-[var(--accent-primary-text)]'
@@ -321,23 +340,23 @@ export const WalletPage: React.FC = () => {
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button
               type="button"
-              disabled={submitting || amount < MIN_DEPOSIT_AMOUNT || amount > MAX_DEPOSIT_AMOUNT}
+              disabled={submitting}
               onClick={() => void handleDeposit(false)}
               className="btn-aurora flex h-12 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
             >
               <Send aria-hidden="true" className="h-4 w-4" />
-              <span>Tôi đã chuyển khoản (Gửi Admin duyệt)</span>
+              <span>{submitting ? 'Đang gửi lệnh…' : 'Tôi đã chuyển khoản (Gửi Admin duyệt)'}</span>
             </button>
 
             {mode === 'demo' ? (
               <button
                 type="button"
-                disabled={submitting || amount < MIN_DEPOSIT_AMOUNT || amount > MAX_DEPOSIT_AMOUNT}
+                disabled={submitting}
                 onClick={() => void handleDeposit(true)}
                 className="btn-tint flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
               >
                 <Zap aria-hidden="true" className="h-4 w-4" />
-                <span>Giả lập duyệt tự động</span>
+                <span>{submitting ? 'Đang duyệt…' : 'Giả lập duyệt tự động'}</span>
               </button>
             ) : null}
           </div>
@@ -376,6 +395,7 @@ export const WalletPage: React.FC = () => {
                 alt={`Mã VietQR nạp ${formatVND(amount)} vào tài khoản ${db.settings.bankCode}`}
                 width={256}
                 height={256}
+                decoding="async"
                 onError={() => setQrError(true)}
                 className="aspect-square w-full rounded-xl bg-white object-contain"
               />
@@ -419,7 +439,10 @@ export const WalletPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           {tgLinkCode ? (
             <>
-              <code className="rounded-xl border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] px-3.5 py-2 font-mono-code text-xs font-bold text-[var(--accent-primary-text)]">
+              <code
+                translate="no"
+                className="rounded-xl border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] px-3.5 py-2 font-mono-code text-xs font-bold text-[var(--accent-primary-text)]"
+              >
                 /lienket {tgLinkCode.code}
               </code>
               <button

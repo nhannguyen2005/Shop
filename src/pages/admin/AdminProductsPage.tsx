@@ -1,11 +1,17 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, GitBranch, Upload, FileArchive, EyeOff } from 'lucide-react';
 import { useApp, type ProductFormInput } from '../../context/AppContext';
-import { CATEGORY_LABELS, formatDateTime, formatVND } from '../../lib/format';
+import { CATEGORY_LABELS, formatDateTime, formatNumber, formatVND } from '../../lib/format';
 import { Badge, ToolStatusBadge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { FormField, PageHeader, SearchField } from '../../components/ui/Primitives';
-import type { ChangelogEntry, Product, ProductCategory, ToolStatus } from '../../types';
+import type {
+  ChangelogEntry,
+  Product,
+  ProductCategory,
+  ProductRelease,
+  ToolStatus,
+} from '../../types';
 
 const COVER_PRESETS = [
   { label: 'MMO Workflow', url: '/covers/cover-mmo-farm.jpg' },
@@ -71,6 +77,8 @@ export const AdminProductsPage: React.FC = () => {
   const [relSha, setRelSha] = useState('');
   const [relChangesText, setRelChangesText] = useState('');
   const [relError, setRelError] = useState<string | null>(null);
+  const [deleteProductTarget, setDeleteProductTarget] = useState<Product | null>(null);
+  const [deleteReleaseTarget, setDeleteReleaseTarget] = useState<ProductRelease | null>(null);
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -213,7 +221,7 @@ export const AdminProductsPage: React.FC = () => {
           value={search}
           onChange={setSearch}
           label="Tìm sản phẩm theo tên hoặc phiên bản"
-          placeholder="Tìm theo tên hoặc phiên bản..."
+          placeholder="Tìm theo tên hoặc phiên bản…"
           className="w-full max-w-xs"
         />
 
@@ -263,6 +271,8 @@ export const AdminProductsPage: React.FC = () => {
                           alt={p.name}
                           width={64}
                           height={44}
+                          loading="lazy"
+                          decoding="async"
                           className="h-11 w-16 shrink-0 rounded-lg border border-[var(--border-subtle)] object-cover"
                         />
                         <div className="min-w-0">
@@ -299,7 +309,7 @@ export const AdminProductsPage: React.FC = () => {
                       {formatVND(p.price)}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono-code text-xs font-medium text-[var(--ink-secondary)] tabular-nums">
-                      {p.totalDownloads.toLocaleString('vi-VN')}
+                      {formatNumber(p.totalDownloads)}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-1.5">
@@ -321,11 +331,7 @@ export const AdminProductsPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Xóa sản phẩm "${p.name}"?`)) {
-                              void deleteProduct(p.id);
-                            }
-                          }}
+                          onClick={() => setDeleteProductTarget(p)}
                           aria-label={`Xóa ${p.name}`}
                           className="btn-boutique flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:border-[var(--status-danger-border)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                         >
@@ -355,7 +361,9 @@ export const AdminProductsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="name"
                   type="text"
+                  autoComplete="off"
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -367,6 +375,7 @@ export const AdminProductsPage: React.FC = () => {
               {(props) => (
                 <select
                   {...props}
+                  name="category"
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value as ProductCategory })}
                   className="aurora-input h-10 w-full px-3 text-sm"
@@ -385,7 +394,10 @@ export const AdminProductsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="price"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={0}
                   step={1000}
                   required
@@ -399,7 +411,10 @@ export const AdminProductsPage: React.FC = () => {
               {(props) => (
                 <input
                   {...props}
+                  name="originalPrice"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={0}
                   step={1000}
                   value={form.originalPrice ?? ''}
@@ -409,7 +424,7 @@ export const AdminProductsPage: React.FC = () => {
                       originalPrice: e.target.value ? Number(e.target.value) : undefined,
                     })
                   }
-                  placeholder="Để trống nếu không giảm"
+                  placeholder="Để trống nếu không giảm…"
                   className="aurora-input h-10 w-full px-3 font-mono-code text-sm tabular-nums"
                 />
               )}
@@ -418,6 +433,7 @@ export const AdminProductsPage: React.FC = () => {
               {(props) => (
                 <select
                   {...props}
+                  name="status"
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value as ToolStatus })}
                   className="aurora-input h-10 w-full px-3 text-sm"
@@ -477,7 +493,10 @@ export const AdminProductsPage: React.FC = () => {
                 </div>
                 <input
                   {...props}
+                  name="coverUrl"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={form.coverUrl}
                   onChange={(e) => setForm({ ...form, coverUrl: e.target.value })}
                   className="aurora-input h-10 w-full px-3 font-mono-code text-xs"
@@ -592,7 +611,10 @@ export const AdminProductsPage: React.FC = () => {
                   {(props) => (
                     <input
                       {...props}
+                      name="version"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       required
                       value={relVersion}
                       onChange={(e) => setRelVersion(e.target.value)}
@@ -605,7 +627,10 @@ export const AdminProductsPage: React.FC = () => {
                   {(props) => (
                     <input
                       {...props}
+                      name="fileName"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       required
                       value={relFileName}
                       onChange={(e) => setRelFileName(e.target.value)}
@@ -617,7 +642,10 @@ export const AdminProductsPage: React.FC = () => {
                   {(props) => (
                     <input
                       {...props}
+                      name="fileSize"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={relFileSize}
                       onChange={(e) => setRelFileSize(e.target.value)}
                       placeholder="42.5 MB"
@@ -632,7 +660,10 @@ export const AdminProductsPage: React.FC = () => {
                   {(props) => (
                     <input
                       {...props}
+                      name="fileUrl"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={relFileUrl}
                       onChange={(e) => setRelFileUrl(e.target.value)}
                       className="aurora-input h-9 w-full px-3 font-mono-code text-xs"
@@ -643,10 +674,13 @@ export const AdminProductsPage: React.FC = () => {
                   {(props) => (
                     <input
                       {...props}
+                      name="sha256"
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={relSha}
                       onChange={(e) => setRelSha(e.target.value)}
-                      placeholder="Tự sinh nếu để trống"
+                      placeholder="Tự sinh nếu để trống…"
                       className="aurora-input h-9 w-full px-3 font-mono-code text-xs"
                     />
                   )}
@@ -657,11 +691,13 @@ export const AdminProductsPage: React.FC = () => {
                 {(props) => (
                   <input
                     {...props}
+                    name="releaseNotes"
                     type="text"
+                    autoComplete="off"
                     required
                     value={relNotes}
                     onChange={(e) => setRelNotes(e.target.value)}
-                    placeholder="Mô tả ngắn thay đổi chính của phiên bản này..."
+                    placeholder="Mô tả ngắn thay đổi chính của phiên bản này…"
                     className="aurora-input h-9 w-full px-3 text-sm"
                   />
                 )}
@@ -720,7 +756,7 @@ export const AdminProductsPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteRelease(rel.id)}
+                      onClick={() => setDeleteReleaseTarget(rel)}
                       aria-label={`Xóa bản ${rel.version}`}
                       className="btn-tactile flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                     >
@@ -729,6 +765,85 @@ export const AdminProductsPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Confirm Delete Product Modal */}
+      <Modal
+        open={Boolean(deleteProductTarget)}
+        onClose={() => setDeleteProductTarget(null)}
+        title="Xác nhận xóa sản phẩm"
+        subtitle="Thao tác này sẽ gỡ sản phẩm và toàn bộ lịch sử phiên bản kèm theo khỏi danh mục."
+        maxWidthClass="max-w-md"
+      >
+        {deleteProductTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Bạn có chắc chắn muốn xóa sản phẩm{' '}
+              <strong className="text-[var(--ink-primary)]">{deleteProductTarget.name}</strong>?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteProductTarget(null)}
+                className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteProductTarget.id;
+                  setDeleteProductTarget(null);
+                  void deleteProduct(id);
+                }}
+                className="btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]"
+              >
+                Xóa sản phẩm
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Confirm Delete Release Modal */}
+      <Modal
+        open={Boolean(deleteReleaseTarget)}
+        onClose={() => setDeleteReleaseTarget(null)}
+        title="Xác nhận xóa bản phát hành"
+        subtitle="Bản build bị xóa sẽ không còn hiển thị trong danh sách tải về của khách hàng."
+        maxWidthClass="max-w-md"
+      >
+        {deleteReleaseTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Xóa phiên bản{' '}
+              <strong translate="no" className="font-mono-code text-[var(--ink-primary)]">
+                {deleteReleaseTarget.version}
+              </strong>{' '}
+              ({deleteReleaseTarget.fileName})?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteReleaseTarget(null)}
+                className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteReleaseTarget.id;
+                  setDeleteReleaseTarget(null);
+                  void deleteRelease(id);
+                }}
+                className="btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]"
+              >
+                Xóa phiên bản
+              </button>
             </div>
           </div>
         ) : null}

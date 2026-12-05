@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ShieldCheck, RefreshCw, Wrench, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useDocumentMeta } from '../../hooks/useDocumentMeta';
@@ -8,9 +8,19 @@ import { Badge, ToolStatusBadge } from '../../components/ui/Badge';
 import { PageHeader } from '../../components/ui/Primitives';
 import type { ToolStatus } from '../../types';
 
+const VALID_STATUS_FILTERS = new Set<string>(['all', 'undetected', 'updating', 'maintenance']);
+
 export const ToolStatusPage: React.FC = () => {
   const { db } = useApp();
-  const [filter, setFilter] = useState<ToolStatus | 'all'>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawFilter = searchParams.get('status') ?? 'all';
+  const filter: ToolStatus | 'all' = VALID_STATUS_FILTERS.has(rawFilter)
+    ? (rawFilter as ToolStatus | 'all')
+    : 'all';
+
+  const setFilter = (next: ToolStatus | 'all') => {
+    setSearchParams(next === 'all' ? {} : { status: next }, { replace: true });
+  };
 
   useDocumentMeta({
     title: `Bảng trạng thái Tool — ${db.settings.brandName}`,
@@ -151,7 +161,10 @@ export const ToolStatusPage: React.FC = () => {
                   <td className="px-4 py-4">
                     <Badge tone="neutral">{CATEGORY_LABELS[p.category]}</Badge>
                   </td>
-                  <td className="px-4 py-4 font-mono-code text-xs font-semibold text-[var(--accent-primary-text)]">
+                  <td
+                    translate="no"
+                    className="px-4 py-4 font-mono-code text-xs font-semibold text-[var(--accent-primary-text)]"
+                  >
                     {p.currentVersion}
                   </td>
                   <td className="px-4 py-4">

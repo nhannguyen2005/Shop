@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldCheck, RefreshCw, Wrench, Save } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { CATEGORY_LABELS, formatDateTime } from '../../lib/format';
@@ -27,6 +27,24 @@ const STATUS_BUTTONS: readonly { value: ToolStatus; label: string; activeClass: 
 export const AdminToolStatusPage: React.FC = () => {
   const { db, updateToolStatus } = useApp();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+
+  const hasUnsavedNotes = useMemo(
+    () =>
+      db.products.some(
+        (prod) =>
+          noteDrafts[prod.id] !== undefined && noteDrafts[prod.id] !== (prod.statusNote ?? ''),
+      ),
+    [db.products, noteDrafts],
+  );
+
+  useEffect(() => {
+    if (!hasUnsavedNotes) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedNotes]);
 
   const counts = useMemo(() => {
     let undetected = 0;
@@ -143,12 +161,14 @@ export const AdminToolStatusPage: React.FC = () => {
               <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <input
                   type="text"
+                  name={`statusNote-${prod.id}`}
+                  autoComplete="off"
                   aria-label={`Ghi chú kỹ thuật cho ${prod.name}`}
                   value={noteVal}
                   onChange={(e) =>
                     setNoteDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
                   }
-                  placeholder="Nhập ghi chú kỹ thuật hiển thị cho khách hàng..."
+                  placeholder="Nhập ghi chú kỹ thuật hiển thị cho khách hàng…"
                   className="aurora-input h-9 flex-1 px-3 text-xs"
                 />
                 <button

@@ -40,7 +40,10 @@ export const SearchField: React.FC<{
       />
       <input
         id={id}
+        name="search"
         type="search"
+        autoComplete="off"
+        spellCheck={false}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -212,6 +215,7 @@ export const CollapsePanel: React.FC<{
     <div
       className="collapse-panel"
       aria-hidden={!open}
+      inert={!open || undefined}
       style={{
         height: height === 'auto' ? 'auto' : `${height}px`,
         opacity: open ? 1 : 0,

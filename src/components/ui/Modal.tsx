@@ -114,9 +114,9 @@ export const Modal: React.FC<ModalProps> = ({
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 py-4">
           <div className="min-w-0">
-            <h3 id={titleId} className="font-display text-lg font-bold text-[var(--ink-primary)]">
+            <h2 id={titleId} className="font-display text-lg font-bold text-[var(--ink-primary)]">
               {title}
-            </h3>
+            </h2>
             {subtitle ? (
               <p id={subtitleId} className="mt-0.5 text-xs text-[var(--ink-muted)]">
                 {subtitle}
@@ -132,7 +132,7 @@ export const Modal: React.FC<ModalProps> = ({
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="overscroll-contain overflow-y-auto px-6 py-5">{children}</div>
       </div>
     </div>
   );

@@ -39,7 +39,7 @@ export function registerAdminHandlers(
 
     const text = [
       '<b>🛡️ BẢNG ĐIỀU KHIỂN QUẢN TRỊ NHANH</b>',
-      `Chế độ dữ liệu: <b>${store.isSupabase ? 'Supabase Production' : 'Demo Standalone'}</b>`,
+      'Chế độ dữ liệu: <b>Supabase Production</b>',
       '',
       `• Tổng doanh thu: <b>${formatVND(stats.totalRevenue)}</b> (${stats.completedOrders} đơn)`,
       `• Tổng nạp đã duyệt: <b>${formatVND(stats.totalApprovedDeposits)}</b>`,

@@ -305,7 +305,6 @@ export function registerCustomerHandlers(
           '',
           'Để bảo mật tài khoản, hãy đăng nhập website → mở mục <b>Ví (/vi)</b> → bấm <b>Tạo mã liên kết 1 lần</b> rồi gửi lệnh:',
           '<code>/lienket MF-XXXXXXXX</code>',
-          ...(store.isSupabase ? [] : ['', '<i>Chế độ Demo hỗ trợ mã thử:</i> <code>/lienket DEMO-USER</code>']),
         ].join('\n'),
         { parse_mode: 'HTML' },
       );
@@ -467,7 +466,6 @@ export function registerCustomerHandlers(
         [
           '🔐 Để liên kết tài khoản an toàn, hãy đăng nhập Website → mục <b>Ví (/vi)</b> → bấm <b>Tạo mã liên kết 1 lần</b>, sau đó gửi:',
           '<code>/lienket MF-XXXXXXXX</code>',
-          ...(store.isSupabase ? [] : ['', '<i>Chế độ Demo: dùng mã</i> <code>/lienket DEMO-USER</code>']),
         ].join('\n'),
         { parse_mode: 'HTML' },
       );

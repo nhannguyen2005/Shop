@@ -1,18 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Save, Database, RotateCcw, QrCode, Bot } from 'lucide-react';
+import { Save, Database, QrCode, Bot } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SUPPORTED_BANKS } from '../../config/site';
 import { buildVietQrUrl } from '../../lib/format';
 import { Badge } from '../../components/ui/Badge';
-import { Modal } from '../../components/ui/Modal';
 import { FormField, PageHeader } from '../../components/ui/Primitives';
 
 export const AdminSettingsPage: React.FC = () => {
-  const { db, mode, updateSettings, resetDemoData } = useApp();
+  const { db, isConfigured, updateSettings } = useApp();
   const [form, setForm] = useState(db.settings);
   const [qrFailed, setQrFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [resetModalOpen, setResetModalOpen] = useState(false);
+
+  useEffect(() => {
+    setForm(db.settings);
+  }, [db.settings]);
 
   const isDirty = useMemo(
     () =>
@@ -286,35 +288,22 @@ export const AdminSettingsPage: React.FC = () => {
                 <Database aria-hidden="true" className="h-4 w-4 text-[var(--accent-indigo)]" />
                 <span>Kết nối Supabase</span>
               </span>
-              <Badge tone={mode === 'supabase' ? 'ok' : 'brand'}>
-                {mode === 'supabase' ? 'Production' : 'Demo Local'}
+              <Badge tone={isConfigured ? 'ok' : 'warn'}>
+                {isConfigured ? 'Đã kết nối Live' : 'Chưa cấu hình'}
               </Badge>
             </div>
             <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-              Để kích hoạt Supabase thật (Auth + PostgreSQL + Private Releases Storage), hãy sao
-              chép{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">.env.example</code> thành{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">.env</code>, điền{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">VITE_SUPABASE_URL</code>{' '}
-              &amp;{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">
-                VITE_SUPABASE_ANON_KEY
+              Hệ thống vận hành trực tiếp trên <strong>Supabase Production</strong> (Auth,
+              PostgreSQL RLS/RPC và Private Storage bucket{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">
+                releases
+              </code>
+              ). Các thay đổi cấu hình tại đây sẽ lưu vào bảng{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">
+                shop_settings
               </code>{' '}
-              rồi chạy file{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">supabase/schema.sql</code>
-              .
+              và đồng bộ tức thì với Bot Telegram.
             </p>
-
-            {mode === 'demo' ? (
-              <button
-                type="button"
-                onClick={() => setResetModalOpen(true)}
-                className="btn-boutique flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold"
-              >
-                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Khôi phục dữ liệu mẫu</span>
-              </button>
-            ) : null}
           </div>
 
           <div className="aurora-card space-y-3 p-5">
@@ -330,52 +319,19 @@ export const AdminSettingsPage: React.FC = () => {
               ticket 2 chiều) và duyệt nạp VietQR ngay trên Telegram.
             </p>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono-code text-[11px] text-[var(--accent-primary-text)]">
-              <p>cd telegram-bot</p>
-              <p>npm install &amp;&amp; npm run dev</p>
+              <p translate="no">cd telegram-bot</p>
+              <p translate="no">npm run build &amp;&amp; npm run start:prod</p>
             </div>
             <p className="text-[11px] text-[var(--ink-muted)]">
-              Lệnh Admin nhanh: <code className="font-mono-code text-[var(--ink-secondary)]">/admin</code>,{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">/pending</code>,{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">/status</code>,{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">/traloi</code>,{' '}
-              <code className="font-mono-code text-[var(--ink-secondary)]">/broadcast</code>.
+              Lệnh Admin nhanh: <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">/admin</code>,{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">/pending</code>,{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">/status</code>,{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">/traloi</code>,{' '}
+              <code translate="no" className="font-mono-code text-[var(--ink-secondary)]">/broadcast</code>.
             </p>
           </div>
         </div>
       </form>
-
-      <Modal
-        open={resetModalOpen}
-        onClose={() => setResetModalOpen(false)}
-        title="Khôi phục dữ liệu mẫu Demo"
-        subtitle="Toàn bộ thay đổi sản phẩm, giao dịch và cài đặt thử nghiệm trong LocalStorage sẽ trở về mặc định."
-        maxWidthClass="max-w-md"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--ink-secondary)]">
-            Bạn có chắc chắn muốn đặt lại toàn bộ dữ liệu Demo về trạng thái ban đầu?
-          </p>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setResetModalOpen(false)}
-              className="btn-boutique h-9 rounded-xl px-4 text-xs font-semibold"
-            >
-              Hủy
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setResetModalOpen(false);
-                resetDemoData();
-              }}
-              className="btn-tactile h-9 rounded-xl bg-[#e11d48] px-4 text-xs font-semibold text-white hover:bg-[#be123c]"
-            >
-              Khôi phục dữ liệu mẫu
-            </button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 };

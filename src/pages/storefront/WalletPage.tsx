@@ -6,7 +6,7 @@ import {
   Copy,
   Check,
   Send,
-  Zap,
+  RefreshCw,
   ArrowDownLeft,
   ArrowUpRight,
   Clock,
@@ -34,10 +34,11 @@ import { PageHeader } from '../../components/ui/Primitives';
 const PRESET_AMOUNTS = [100000, 200000, 500000, 1000000, 2000000] as const;
 
 export const WalletPage: React.FC = () => {
-  const { db, mode, currentUser, createDepositRequest, generateTelegramLinkCode } = useApp();
+  const { db, currentUser, createDepositRequest, generateTelegramLinkCode, refreshData } = useApp();
   const { pushToast } = useToasts();
   const [searchParams] = useSearchParams();
   const amountInputId = useId();
+  const [refreshing, setRefreshing] = useState(false);
 
   useDocumentMeta({
     title: `Ví & Nạp VietQR — ${db.settings.brandName}`,
@@ -132,7 +133,7 @@ export const WalletPage: React.FC = () => {
     }
   };
 
-  const handleDeposit = async (autoApproveSandbox: boolean) => {
+  const handleDeposit = async () => {
     if (amount < MIN_DEPOSIT_AMOUNT || amount > MAX_DEPOSIT_AMOUNT) {
       setAmountError(
         `Vui lòng nhập số tiền nạp từ ${formatVND(MIN_DEPOSIT_AMOUNT)} đến ${formatVND(MAX_DEPOSIT_AMOUNT)}.`,
@@ -141,13 +142,20 @@ export const WalletPage: React.FC = () => {
     }
     setAmountError(null);
     setSubmitting(true);
-    const res = await createDepositRequest(amount, transferContent, autoApproveSandbox);
+    const res = await createDepositRequest(amount, transferContent);
     setSubmitting(false);
     if (res.ok) {
       setQrNonce(randomAlphanumeric(4));
     } else {
       pushToast({ tone: 'error', title: res.message });
     }
+  };
+
+  const handleRefreshWallet = async () => {
+    setRefreshing(true);
+    await refreshData();
+    setRefreshing(false);
+    pushToast({ tone: 'info', title: 'Đã cập nhật số dư & lịch sử nạp mới nhất' });
   };
 
   const handleGenerateTelegramCode = async () => {
@@ -165,7 +173,21 @@ export const WalletPage: React.FC = () => {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <PageHeader
         title="Ví cá nhân & Nạp tiền VietQR"
-        subtitle="Nạp số dư bằng mã QR ngân hàng — hỗ trợ duyệt tay qua Admin hoặc đối soát tự động giả lập."
+        subtitle="Quét mã QR ngân hàng — xác nhận chuyển khoản để Admin duyệt cộng số dư tức thời kèm thông báo qua Telegram."
+        actions={
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void handleRefreshWallet()}
+            className="btn-boutique inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 text-[var(--accent-indigo)] ${refreshing ? 'animate-spin' : ''}`}
+            />
+            <span>{refreshing ? 'Đang cập nhật…' : 'Làm mới số dư'}</span>
+          </button>
+        }
       />
 
       {/* Boutique KPI Row */}
@@ -341,24 +363,12 @@ export const WalletPage: React.FC = () => {
             <button
               type="button"
               disabled={submitting}
-              onClick={() => void handleDeposit(false)}
+              onClick={() => void handleDeposit()}
               className="btn-aurora flex h-12 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
             >
               <Send aria-hidden="true" className="h-4 w-4" />
-              <span>{submitting ? 'Đang gửi lệnh…' : 'Tôi đã chuyển khoản (Gửi Admin duyệt)'}</span>
+              <span>{submitting ? 'Đang gửi lệnh…' : 'Tôi đã chuyển khoản (Gửi xác nhận)'}</span>
             </button>
-
-            {mode === 'demo' ? (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleDeposit(true)}
-                className="btn-tint flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
-              >
-                <Zap aria-hidden="true" className="h-4 w-4" />
-                <span>{submitting ? 'Đang duyệt…' : 'Giả lập duyệt tự động'}</span>
-              </button>
-            ) : null}
           </div>
 
           <p className="mt-3.5 flex items-start gap-2 text-xs text-[var(--ink-muted)]">

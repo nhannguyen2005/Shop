@@ -15,7 +15,18 @@ async function bootstrap(): Promise<void> {
         '[ModForge Bot] Thiếu TELEGRAM_BOT_TOKEN!',
         '1. Tạo bot mới qua @BotFather trên Telegram để lấy token.',
         '2. Điền TELEGRAM_BOT_TOKEN vào telegram-bot/.env',
-        '3. Chạy lại: npm run dev',
+      ].join('\n'),
+    );
+    process.exit(1);
+  }
+
+  if (!config.isSupabaseEnabled) {
+    console.error(
+      [
+        '[ModForge Bot] Thiếu cấu hình Supabase Production (SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY)!',
+        '1. Mở Supabase Dashboard → Settings → API.',
+        '2. Điền SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY vào telegram-bot/.env.',
+        '3. Khởi động lại bot: npm run build && npm run start:prod',
       ].join('\n'),
     );
     process.exit(1);
@@ -69,7 +80,7 @@ async function bootstrap(): Promise<void> {
   console.log(
     `[ModForge Bot] Đã kết nối Telegram: @${me.username} (${me.first_name}) | Kiến thức đã train: ${
       kbEngine.listEntries().length
-    } chủ đề | Chế độ: ${store.isSupabase ? 'Supabase Production' : 'Demo Standalone'}`,
+    } chủ đề | Chế độ: Supabase Production`,
   );
 
   await bot.start();

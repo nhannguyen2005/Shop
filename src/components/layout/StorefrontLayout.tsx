@@ -9,9 +9,8 @@ import {
   Menu,
   X,
   UserCheck,
-  Database,
-  ArrowRightLeft,
   ArrowUpRight,
+  AlertTriangle,
 } from 'lucide-react';
 import { useApp, useCart } from '../../context/AppContext';
 import { formatVND, toSafeExternalUrl } from '../../lib/format';
@@ -25,7 +24,7 @@ const NAV_ITEMS = [
 ] as const;
 
 export const StorefrontLayout: React.FC = () => {
-  const { db, mode, currentUser, logout, quickSwitchDemoUser } = useApp();
+  const { db, isConfigured, syncError, currentUser, logout } = useApp();
   const { cartProductIds, setCartOpen } = useCart();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -46,32 +45,48 @@ export const StorefrontLayout: React.FC = () => {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent-primary-border)] bg-white px-2.5 py-0.5 font-mono-code text-[11px] font-semibold text-[var(--accent-primary-text)] shadow-2xs">
-              <span className="live-beacon h-1.5 w-1.5 rounded-full bg-[#4f46e5]" />
-              <Database aria-hidden="true" className="h-3 w-3" />
-              {mode === 'supabase' ? 'LIVE DB' : 'DEMO MODE'}
+              <span
+                className={`live-beacon h-1.5 w-1.5 rounded-full ${
+                  isConfigured && !syncError ? 'bg-[#10b981]' : 'bg-[#f59e0b]'
+                }`}
+              />
+              <span translate="no">{isConfigured && !syncError ? 'ONLINE' : 'SETUP'}</span>
             </span>
             <span className="truncate font-medium text-[var(--ink-secondary)]">
               {db.settings.announcement ||
                 'Mua một lần, sở hữu trọn đời tệp tải phiên bản mới kèm mã kiểm định SHA-256.'}
             </span>
           </div>
-
-          {mode === 'demo' ? (
-            <button
-              type="button"
-              onClick={() => {
-                quickSwitchDemoUser(currentUser?.role === 'admin' ? 'user' : 'admin');
-              }}
-              className="btn-boutique inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[var(--accent-primary-text)] hover:border-[var(--accent-primary-border)] hover:bg-white"
-            >
-              <ArrowRightLeft aria-hidden="true" className="h-3 w-3" />
-              <span>
-                {currentUser?.role === 'admin' ? 'Đổi góc nhìn Khách' : 'Chuyển sang Admin'}
-              </span>
-            </button>
-          ) : null}
         </div>
       </div>
+
+      {!isConfigured || syncError ? (
+        <div
+          role="alert"
+          className="border-b border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-4 py-2.5 text-xs text-[var(--status-warn)]"
+        >
+          <div className="mx-auto flex max-w-7xl items-center gap-2 sm:px-2">
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>
+              {!isConfigured ? (
+                <>
+                  Hệ thống chưa kết nối cơ sở dữ liệu Supabase. Hãy cấu hình{' '}
+                  <code translate="no" className="font-mono-code font-bold">
+                    VITE_SUPABASE_URL
+                  </code>{' '}
+                  và{' '}
+                  <code translate="no" className="font-mono-code font-bold">
+                    VITE_SUPABASE_ANON_KEY
+                  </code>{' '}
+                  trong biến môi trường (Vercel / <code translate="no">.env</code>).
+                </>
+              ) : (
+                <>Lỗi kết nối cơ sở dữ liệu: {syncError}</>
+              )}
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {/* Frosted Boutique White Sticky Header */}
       <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-white/80 backdrop-blur-xl">

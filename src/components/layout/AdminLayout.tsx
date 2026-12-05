@@ -20,7 +20,7 @@ import { useApp } from '../../context/AppContext';
 import { useDocumentMeta } from '../../hooks/useDocumentMeta';
 
 export const AdminLayout: React.FC = () => {
-  const { db, mode, currentUser, logout, quickSwitchDemoUser } = useApp();
+  const { db, isConfigured, currentUser, logout } = useApp();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -63,14 +63,13 @@ export const AdminLayout: React.FC = () => {
               : 'Vui lòng đăng nhập bằng tài khoản Quản trị viên để tiếp tục.'}
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
-            {mode === 'demo' ? (
-              <button
-                type="button"
-                onClick={() => quickSwitchDemoUser('admin')}
-                className="btn-aurora h-11 w-full rounded-xl px-4 text-sm font-bold"
+            {!currentUser ? (
+              <Link
+                to="/dang-nhap"
+                className="btn-aurora inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-bold"
               >
-                Chuyển nhanh sang Admin Demo
-              </button>
+                Đăng nhập tài khoản Quản trị
+              </Link>
             ) : null}
             <Link
               to="/"
@@ -171,10 +170,14 @@ export const AdminLayout: React.FC = () => {
 
       <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
         <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-code text-xs text-[var(--ink-secondary)]">
-          <span className="live-beacon h-1.5 w-1.5 rounded-full bg-[#10b981]" />
+          <span
+            className={`live-beacon h-1.5 w-1.5 rounded-full ${
+              isConfigured ? 'bg-[#10b981]' : 'bg-[#f59e0b]'
+            }`}
+          />
           <Database aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--accent-indigo)]" />
-          <span className="truncate">
-            {mode === 'supabase' ? 'SUPABASE LIVE' : 'DEMO LOCAL'}
+          <span translate="no" className="truncate">
+            {isConfigured ? 'SUPABASE LIVE' : 'CHƯA KẾT NỐI DB'}
           </span>
         </div>
 

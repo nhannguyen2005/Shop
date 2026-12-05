@@ -55,6 +55,7 @@ export const AdminProductsPage: React.FC = () => {
     releasesByProductIdMap,
     saveProduct,
     deleteProduct,
+    uploadReleaseFile,
     publishRelease,
     deleteRelease,
   } = useApp();
@@ -77,6 +78,7 @@ export const AdminProductsPage: React.FC = () => {
   const [relSha, setRelSha] = useState('');
   const [relChangesText, setRelChangesText] = useState('');
   const [relError, setRelError] = useState<string | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [deleteProductTarget, setDeleteProductTarget] = useState<Product | null>(null);
   const [deleteReleaseTarget, setDeleteReleaseTarget] = useState<ProductRelease | null>(null);
 
@@ -150,14 +152,33 @@ export const AdminProductsPage: React.FC = () => {
     setReleaseTarget(prod);
     setRelVersion('');
     setRelNotes('');
-    setRelFileName(`${prod.slug}_vNew.zip`);
-    setRelFileSize('38.4 MB');
-    setRelFileUrl(`releases/${prod.slug}/${prod.slug}_vNew.zip`);
+    setRelFileName('');
+    setRelFileSize('');
+    setRelFileUrl('');
     setRelSha('');
     setRelChangesText(
       'added: Bổ sung tính năng mới\nimproved: Tối ưu hiệu năng\nfixed: Sửa lỗi ổn định',
     );
     setRelError(null);
+  };
+
+  const handleReleaseFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !releaseTarget) return;
+    setRelError(null);
+    setUploadingFile(true);
+    const versionTag = relVersion.trim() || 'latest';
+    const res = await uploadReleaseFile(releaseTarget.slug, versionTag, file);
+    setUploadingFile(false);
+    e.target.value = '';
+    if (!res.ok) {
+      setRelError(res.message);
+      return;
+    }
+    setRelFileUrl(res.data.fileUrl);
+    setRelFileName(res.data.fileName);
+    setRelFileSize(res.data.fileSize);
+    setRelSha(res.data.sha256);
   };
 
   const handlePublishRelease = async (e: React.FormEvent) => {
@@ -601,10 +622,25 @@ export const AdminProductsPage: React.FC = () => {
               onSubmit={handlePublishRelease}
               className="space-y-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4"
             >
-              <h4 className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
-                <Upload aria-hidden="true" className="h-4 w-4 text-[var(--accent-indigo)]" />
-                <span>Phát hành phiên bản mới</span>
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
+                  <Upload aria-hidden="true" className="h-4 w-4 text-[var(--accent-indigo)]" />
+                  <span>Phát hành phiên bản mới</span>
+                </h4>
+                <label className="btn-tint inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold">
+                  <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span>
+                    {uploadingFile ? 'Đang tải tệp & tính SHA-256…' : 'Tải tệp lên Supabase Storage'}
+                  </span>
+                  <input
+                    type="file"
+                    name="releaseArchive"
+                    disabled={uploadingFile}
+                    onChange={(e) => void handleReleaseFileSelected(e)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <FormField label="Phiên bản (VD: v3.5.0)" required>
@@ -656,7 +692,7 @@ export const AdminProductsPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField label="Đường dẫn Supabase Storage hoặc Direct URL">
+                <FormField label="Đường dẫn Supabase Storage hoặc Link HTTPS" required>
                   {(props) => (
                     <input
                       {...props}
@@ -664,13 +700,15 @@ export const AdminProductsPage: React.FC = () => {
                       type="text"
                       autoComplete="off"
                       spellCheck={false}
+                      required
                       value={relFileUrl}
                       onChange={(e) => setRelFileUrl(e.target.value)}
+                      placeholder="slug/v1.0.0/ten_file.zip hoặc https://…"
                       className="aurora-input h-9 w-full px-3 font-mono-code text-xs"
                     />
                   )}
                 </FormField>
-                <FormField label="Mã băm SHA-256 (tùy chọn)">
+                <FormField label="Mã băm SHA-256 (tự điền khi tải tệp lên)">
                   {(props) => (
                     <input
                       {...props}
@@ -680,7 +718,7 @@ export const AdminProductsPage: React.FC = () => {
                       spellCheck={false}
                       value={relSha}
                       onChange={(e) => setRelSha(e.target.value)}
-                      placeholder="Tự sinh nếu để trống…"
+                      placeholder="64 ký tự hex SHA-256…"
                       className="aurora-input h-9 w-full px-3 font-mono-code text-xs"
                     />
                   )}
@@ -721,7 +759,11 @@ export const AdminProductsPage: React.FC = () => {
                 </p>
               ) : null}
 
-              <button type="submit" className="btn-aurora h-9 rounded-xl px-4 text-xs font-semibold">
+              <button
+                type="submit"
+                disabled={uploadingFile}
+                className="btn-aurora h-9 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
+              >
                 Phát hành bản cập nhật
               </button>
             </form>

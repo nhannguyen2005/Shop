@@ -15,7 +15,7 @@ export function startSupabaseRealtimeBridge(
   config: BotConfig,
 ): void {
   const client = store.supabase;
-  if (!client || config.adminChatIds.size === 0) return;
+  if (config.adminChatIds.size === 0) return;
 
   client
     .channel('modforge-telegram-ops')

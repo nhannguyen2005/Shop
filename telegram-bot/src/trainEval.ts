@@ -1,12 +1,70 @@
-import { loadBotConfig } from './config.js';
-import { BotDataStore } from './dataStore.js';
 import { KnowledgeBase } from './knowledge.js';
+import type { BotProduct } from './types.js';
 
 interface EvalCase {
   readonly query: string;
   readonly expectedKind: 'product' | 'faq';
   readonly expectedIdOrSlug: string;
 }
+
+const EVAL_CATALOG_FIXTURE: readonly BotProduct[] = [
+  {
+    id: 'eval-airdrop-flow',
+    slug: 'airdropflow-multi-wallet-runner',
+    name: 'AirdropFlow Multi-Wallet Runner',
+    shortDescription: 'Tool MMO đa luồng xoay proxy.',
+    category: 'tool_mmo',
+    platform: 'Windows 10/11',
+    targetName: 'Web3 / Browser Automation',
+    price: 490000,
+    status: 'undetected',
+    currentVersion: 'v3.4.2',
+    features: [],
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'eval-ghost-profile',
+    slug: 'ghostprofile-antidetect-core',
+    name: 'GhostProfile Anti-Detect Core',
+    shortDescription: 'Trình duyệt Anti-Detect sạch Canvas/WebGL.',
+    category: 'tool_mmo',
+    platform: 'Windows & macOS',
+    targetName: 'Multi-Account',
+    price: 890000,
+    status: 'undetected',
+    currentVersion: 'v4.1.5',
+    features: [],
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'eval-vanguard-hud',
+    slug: 'vanguard-tactical-hud-fps-pack',
+    name: 'Vanguard Tactical HUD & FPS Pack',
+    shortDescription: 'Mod HUD chiến thuật tối ưu FPS.',
+    category: 'mod_game',
+    platform: 'Windows 10/11',
+    targetName: 'FPS Shooters',
+    price: 290000,
+    status: 'undetected',
+    currentVersion: 'v2.8.0',
+    features: [],
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'eval-chronos-macro',
+    slug: 'chronos-low-level-macro-engine',
+    name: 'Chronos Low-Level Macro Engine',
+    shortDescription: 'Macro auto chuột phím tích hợp OpenCV.',
+    category: 'script_auto',
+    platform: 'Windows 10/11',
+    targetName: 'MMORPG',
+    price: 320000,
+    status: 'updating',
+    currentVersion: 'v1.9.4',
+    features: [],
+    updatedAt: new Date().toISOString(),
+  },
+];
 
 const TEST_CASES: readonly EvalCase[] = [
   { query: 'shop oi tu van giup minh', expectedKind: 'faq', expectedIdOrSlug: 'kb-greeting' },
@@ -28,14 +86,11 @@ const TEST_CASES: readonly EvalCase[] = [
 ];
 
 async function main(): Promise<void> {
-  const config = loadBotConfig();
-  const store = new BotDataStore(config);
   const kb = new KnowledgeBase();
-  const products = await store.listPublishedProducts();
 
   let passed = 0;
   for (const tc of TEST_CASES) {
-    const res = kb.match(tc.query, products);
+    const res = kb.match(tc.query, EVAL_CATALOG_FIXTURE);
     const actualId = res?.kind === 'product' ? res.product?.slug : res?.entry?.id;
     const ok = res?.kind === tc.expectedKind && actualId === tc.expectedIdOrSlug;
 
@@ -56,4 +111,3 @@ async function main(): Promise<void> {
 }
 
 void main();
-

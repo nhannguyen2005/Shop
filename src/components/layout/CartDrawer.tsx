@@ -257,7 +257,7 @@ export const CartDrawer: React.FC = () => {
                   htmlFor={couponFieldId}
                   className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
                 >
-                  Mã giảm giá (WELCOME10, MMO50K, PRO20)
+                  Mã giảm giá (Coupon)
                 </label>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -273,7 +273,7 @@ export const CartDrawer: React.FC = () => {
                       spellCheck={false}
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                      placeholder="Nhập mã coupon… (VD: PRO20)"
+                      placeholder="Nhập mã giảm giá…"
                       className="aurora-input h-10 w-full pr-3 pl-9 font-mono-code text-sm font-semibold uppercase placeholder:font-sans placeholder:font-normal placeholder:normal-case"
                     />
                   </div>

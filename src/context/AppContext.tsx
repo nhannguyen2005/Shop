@@ -1,13 +1,11 @@
 import React, { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
+  createEmptyDatabase,
   fetchSupabaseDatabase,
-  loadLocalDatabase,
-  loadSavedUserId,
-  resetLocalDatabase,
-  saveLocalDatabase,
-  saveUserId,
   triggerReleaseDownload,
+  uploadReleaseArchive,
+  type UploadedReleaseMetadata,
 } from '../services/dataService';
 import {
   formatVND,
@@ -25,10 +23,7 @@ import type {
   ActionResult,
   AppDatabase,
   ChangelogEntry,
-  Coupon,
   CouponValidationResult,
-  DepositRequest,
-  Order,
   Product,
   ProductCategory,
   ProductRelease,
@@ -91,12 +86,14 @@ interface CartContextValue {
 
 interface AppContextValue {
   readonly db: AppDatabase;
-  readonly mode: 'supabase' | 'demo';
+  readonly isConfigured: boolean;
   readonly loading: boolean;
+  readonly syncError: string | null;
   readonly currentUser: UserProfile | null;
   readonly ownedProductIds: ReadonlySet<string>;
   readonly productByIdMap: ReadonlyMap<string, Product>;
   readonly releasesByProductIdMap: ReadonlyMap<string, readonly ProductRelease[]>;
+  readonly refreshData: () => Promise<void>;
 
   // Auth
   readonly login: (email: string, password: string) => Promise<ActionResult>;
@@ -105,24 +102,20 @@ interface AppContextValue {
     email: string,
     password: string,
   ) => Promise<ActionResult>;
+  readonly resetPassword: (email: string) => Promise<ActionResult>;
   readonly logout: () => Promise<void>;
-  readonly quickSwitchDemoUser: (role: 'admin' | 'user') => void;
 
   // Checkout & Coupons
   readonly validateCoupon: (code: string, subtotal: number) => CouponValidationResult;
   readonly checkoutWithWallet: (
     productIds: readonly string[],
     couponCode?: string,
-  ) => Promise<ActionResult<Order | undefined>>;
+  ) => Promise<ActionResult>;
 
   // Wallet, Telegram Link & Downloads
-  readonly createDepositRequest: (
-    amount: number,
-    transferContent: string,
-    autoApproveSandbox?: boolean,
-  ) => Promise<ActionResult<DepositRequest | undefined>>;
+  readonly createDepositRequest: (amount: number, transferContent: string) => Promise<ActionResult>;
   readonly generateTelegramLinkCode: () => Promise<
-    ActionResult<{ readonly code: string; readonly expiresAt: string } | undefined>
+    ActionResult<{ readonly code: string; readonly expiresAt: string }>
   >;
   readonly downloadRelease: (productId: string, releaseId?: string) => Promise<void>;
 
@@ -134,6 +127,11 @@ interface AppContextValue {
     status: ToolStatus,
     statusNote?: string,
   ) => Promise<void>;
+  readonly uploadReleaseFile: (
+    productSlug: string,
+    version: string,
+    file: File,
+  ) => Promise<ActionResult<UploadedReleaseMetadata>>;
   readonly publishRelease: (productId: string, input: ReleaseFormInput) => Promise<ActionResult>;
   readonly deleteRelease: (releaseId: string) => Promise<void>;
 
@@ -156,63 +154,66 @@ interface AppContextValue {
   readonly toggleCouponActive: (couponId: string) => Promise<void>;
   readonly deleteCoupon: (couponId: string) => Promise<void>;
   readonly updateSettings: (next: Partial<ShopSettings>) => Promise<void>;
-  readonly resetDemoData: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 const CartContext = createContext<CartContextValue | null>(null);
 
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${randomAlphanumeric(6).toLowerCase()}`;
-}
+const NOT_CONFIGURED_MSG =
+  'Hệ thống chưa được kết nối Supabase. Vui lòng thiết lập VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY.';
 
 export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ children }) => {
   const { pushToast } = useToasts();
-  const [db, setDb] = useState<AppDatabase>(() => loadLocalDatabase());
-  const [mode, setMode] = useState<'supabase' | 'demo'>('demo');
+  const [db, setDb] = useState<AppDatabase>(() => createEmptyDatabase());
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
-    const saved = loadSavedUserId();
-    return saved ?? 'usr-buyer-01';
-  });
+  const [syncError, setSyncError] = useState<string | null>(
+    isSupabaseConfigured ? null : NOT_CONFIGURED_MSG,
+  );
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [cartProductIds, setCartProductIds] = useState<string[]>([]);
   const [isCartOpen, setCartOpen] = useState(false);
 
-  const commitDb = useCallback(
-    (updater: (prev: AppDatabase) => AppDatabase) => {
-      setDb((prev) => {
-        const next = updater(prev);
-        if (mode === 'demo') {
-          saveLocalDatabase(next);
-        }
-        return next;
-      });
-    },
-    [mode],
-  );
-
-  const syncFromSupabase = useCallback(async () => {
+  const syncFromSupabase = useCallback(async (knownUserId?: string | null) => {
     if (!isSupabaseConfigured || !supabase) {
-      setMode('demo');
+      setSyncError(NOT_CONFIGURED_MSG);
       setLoading(false);
       return;
     }
-    const remote = await fetchSupabaseDatabase();
-    if (remote) {
-      setDb(remote);
-      setMode('supabase');
-      const { data } = await supabase.auth.getUser();
-      setCurrentUserId(data.user?.id ?? null);
+
+    let uid = knownUserId;
+    if (uid === undefined) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      uid = sessionData.session?.user?.id ?? null;
+    }
+
+    const result = await fetchSupabaseDatabase(Boolean(uid));
+    if (result.data) {
+      setDb(result.data);
+      setCurrentUserId(uid);
+      setSyncError(null);
     } else {
-      setMode('demo');
+      setSyncError(result.error ?? 'Không thể đồng bộ dữ liệu từ máy chủ.');
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    if (isSupabaseConfigured) {
-      void syncFromSupabase();
-    }
+    if (!isSupabaseConfigured || !supabase) return;
+
+    void syncFromSupabase();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUid = session?.user?.id ?? null;
+      setCurrentUserId(nextUid);
+      if (!nextUid) {
+        setCartProductIds([]);
+      }
+      void syncFromSupabase(nextUid);
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, [syncFromSupabase]);
 
   const currentUser = useMemo(() => {
@@ -229,7 +230,6 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
     );
   }, [db.library, currentUser]);
 
-  // O(1) lookup indexes (`js-index-maps`) shared across Storefront & Admin
   const productByIdMap = useMemo<ReadonlyMap<string, Product>>(
     () => new Map(db.products.map((p) => [p.id, p])),
     [db.products],
@@ -251,49 +251,52 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
     return grouped;
   }, [db.releases]);
 
+  const refreshData = useCallback(async () => {
+    await syncFromSupabase();
+  }, [syncFromSupabase]);
+
   // Auth
   const login = useCallback(
     async (email: string, password: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, message: NOT_CONFIGURED_MSG };
+      }
       const normalized = email.trim().toLowerCase();
       if (!normalized || !password) {
         return { ok: false, message: 'Vui lòng nhập đầy đủ email và mật khẩu.' };
       }
 
-      if (mode === 'supabase' && supabase) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: normalized,
-          password,
-        });
-        if (error || !data.user) {
-          return { ok: false, message: error?.message ?? 'Đăng nhập thất bại.' };
-        }
-        await syncFromSupabase();
-        pushToast({ tone: 'success', title: 'Đăng nhập thành công' });
-        return { ok: true };
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (error || !data.user) {
+        return { ok: false, message: error?.message ?? 'Email hoặc mật khẩu không chính xác.' };
       }
 
-      const found = db.users.find((u) => u.email.toLowerCase() === normalized);
-      if (!found) {
-        return { ok: false, message: 'Không tìm thấy tài khoản với email này.' };
-      }
-      if (found.status === 'banned') {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('status')
+        .eq('id', data.user.id)
+        .maybeSingle<{ status: string }>();
+
+      if (profile?.status === 'banned') {
+        await supabase.auth.signOut();
         return { ok: false, message: 'Tài khoản này đã bị quản trị viên khóa.' };
       }
 
-      setCurrentUserId(found.id);
-      saveUserId(found.id);
-      pushToast({
-        tone: 'success',
-        title: `Chào mừng trở lại, ${found.fullName}`,
-        message: found.role === 'admin' ? 'Bạn đang ở chế độ Quản trị viên.' : undefined,
-      });
+      await syncFromSupabase(data.user.id);
+      pushToast({ tone: 'success', title: 'Đăng nhập thành công' });
       return { ok: true };
     },
-    [db.users, mode, pushToast, syncFromSupabase],
+    [pushToast, syncFromSupabase],
   );
 
   const register = useCallback(
     async (fullName: string, email: string, password: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, message: NOT_CONFIGURED_MSG };
+      }
       const cleanName = fullName.trim();
       const normalized = email.trim().toLowerCase();
       if (!cleanName || !normalized || password.length < 6) {
@@ -303,83 +306,70 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         };
       }
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.auth.signUp({
-          email: normalized,
-          password,
-          options: { data: { full_name: cleanName } },
-        });
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
+      const { data, error } = await supabase.auth.signUp({
+        email: normalized,
+        password,
+        options: {
+          data: { full_name: cleanName },
+          emailRedirectTo: `${window.location.origin}/dang-nhap`,
+        },
+      });
+      if (error) return { ok: false, message: error.message };
+
+      if (data.session?.user) {
+        await syncFromSupabase(data.session.user.id);
         pushToast({
           tone: 'success',
           title: 'Tạo tài khoản thành công',
-          message: 'Kiểm tra email xác nhận nếu dự án Supabase bật Email Confirm.',
+          message: 'Bạn có thể nạp ví VietQR và mua sản phẩm ngay.',
         });
-        return { ok: true };
+      } else {
+        pushToast({
+          tone: 'info',
+          title: 'Kiểm tra hộp thư xác nhận',
+          message: `Đã gửi liên kết xác thực tới ${normalized}. Vui lòng xác nhận email trước khi đăng nhập.`,
+        });
       }
 
-      if (db.users.some((u) => u.email.toLowerCase() === normalized)) {
-        return { ok: false, message: 'Email này đã được đăng ký trước đó.' };
-      }
+      return { ok: true };
+    },
+    [pushToast, syncFromSupabase],
+  );
 
-      const nowIso = new Date().toISOString();
-      const newUser: UserProfile = {
-        id: makeId('usr'),
-        email: normalized,
-        fullName: cleanName,
-        role: 'user',
-        status: 'active',
-        balance: 0,
-        createdAt: nowIso,
-        lastActiveAt: nowIso,
-      };
-      commitDb((prev) => ({ ...prev, users: [newUser, ...prev.users] }));
-      setCurrentUserId(newUser.id);
-      saveUserId(newUser.id);
+  const resetPassword = useCallback(
+    async (email: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, message: NOT_CONFIGURED_MSG };
+      }
+      const normalized = email.trim().toLowerCase();
+      if (!normalized) {
+        return { ok: false, message: 'Vui lòng nhập địa chỉ email để khôi phục mật khẩu.' };
+      }
+      const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
+        redirectTo: `${window.location.origin}/dang-nhap`,
+      });
+      if (error) return { ok: false, message: error.message };
       pushToast({
-        tone: 'success',
-        title: 'Đăng ký thành công',
-        message: 'Nạp ví qua VietQR để sở hữu tool và tải cập nhật trọn đời.',
+        tone: 'info',
+        title: 'Đã gửi email đặt lại mật khẩu',
+        message: 'Kiểm tra hộp thư đến hoặc thư mục Spam để hoàn tất.',
       });
       return { ok: true };
     },
-    [commitDb, db.users, mode, pushToast, syncFromSupabase],
+    [pushToast],
   );
 
   const logout = useCallback(async () => {
-    if (mode === 'supabase' && supabase) {
+    if (supabase) {
       await supabase.auth.signOut();
     }
     setCurrentUserId(null);
-    saveUserId(null);
     setCartProductIds([]);
+    await syncFromSupabase(null);
     pushToast({ tone: 'info', title: 'Đã đăng xuất khỏi phiên làm việc' });
-  }, [mode, pushToast]);
+  }, [pushToast, syncFromSupabase]);
 
-  const quickSwitchDemoUser = useCallback(
-    (role: 'admin' | 'user') => {
-      const target =
-        role === 'admin'
-          ? db.users.find((u) => u.role === 'admin' && u.status === 'active')
-          : db.users.find((u) => u.role === 'user' && u.status === 'active');
-      if (!target) return;
-      setCurrentUserId(target.id);
-      saveUserId(target.id);
-      setCartProductIds([]);
-      pushToast({
-        tone: 'info',
-        title: `Đã chuyển sang ${target.fullName}`,
-        message:
-          role === 'admin'
-            ? 'Có thể truy cập toàn bộ Admin Dashboard.'
-            : 'Đang xem với góc nhìn Khách hàng.',
-      });
-    },
-    [db.users, pushToast],
-  );
-
-  // Cart (isolated context so cart toggles don't re-render unrelated consumers)
+  // Cart (isolated context)
   const addToCart = useCallback(
     (productId: string) => {
       const product = productByIdMap.get(productId);
@@ -417,12 +407,19 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
     [cartProductIds],
   );
 
-  // Coupon validation
+  // Coupon preview validation (final enforcement is atomic inside Postgres RPC)
   const validateCoupon = useCallback(
     (rawCode: string, subtotal: number): CouponValidationResult => {
       const code = rawCode.trim().toUpperCase();
       if (!code) {
         return { valid: false, discountAmount: 0, message: 'Nhập mã giảm giá để áp dụng.' };
+      }
+      if (!currentUser) {
+        return {
+          valid: false,
+          discountAmount: 0,
+          message: 'Vui lòng đăng nhập để kiểm tra và áp dụng mã giảm giá.',
+        };
       }
       const coupon = db.coupons.find((c) => c.code.toUpperCase() === code);
       if (!coupon) {
@@ -462,18 +459,18 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         message: `Áp dụng thành công — giảm ${formatVND(discountAmount)}.`,
       };
     },
-    [db.coupons],
+    [currentUser, db.coupons],
   );
 
   const checkoutWithWallet = useCallback(
-    async (
-      productIds: readonly string[],
-      couponCode?: string,
-    ): Promise<ActionResult<Order | undefined>> => {
+    async (productIds: readonly string[], couponCode?: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, message: NOT_CONFIGURED_MSG };
+      }
       if (!currentUser) {
         return { ok: false, message: 'Vui lòng đăng nhập trước khi thanh toán.' };
       }
-      if (currentUser.status === 'banned') {
+      if (currentUser.status !== 'active') {
         return { ok: false, message: 'Tài khoản của bạn đang bị khóa.' };
       }
 
@@ -487,7 +484,7 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
 
       const subtotal = itemsToBuy.reduce((acc, p) => acc + p.price, 0);
       let discountAmount = 0;
-      let validCoupon: Coupon | undefined;
+      let cleanCouponCode: string | null = null;
 
       if (couponCode && couponCode.trim()) {
         const res = validateCoupon(couponCode, subtotal);
@@ -495,7 +492,7 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
           return { ok: false, message: res.message };
         }
         discountAmount = res.discountAmount;
-        validCoupon = res.coupon;
+        cleanCouponCode = res.coupon.code;
       }
 
       const totalAmount = Math.max(0, subtotal - discountAmount);
@@ -506,129 +503,38 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         };
       }
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.rpc('purchase_products_with_wallet', {
-          p_product_ids: itemsToBuy.map((i) => i.id),
-          p_coupon_code: validCoupon?.code ?? null,
-        });
-        if (error) return { ok: false, message: error.message };
-        setCartProductIds([]);
-        setCartOpen(false);
-        await syncFromSupabase();
-        pushToast({
-          tone: 'success',
-          title: 'Thanh toán thành công',
-          message: 'Sản phẩm đã được mở khóa trong Kho Tool của bạn.',
-        });
-        return { ok: true, data: undefined };
-      }
-
-      const nowIso = new Date().toISOString();
-      const orderId = makeId('ord');
-      const orderCode = `ORD-${new Date()
-        .toISOString()
-        .slice(2, 10)
-        .replace(/-/g, '')}-${randomAlphanumeric(5)}`;
-
-      const newOrder: Order = {
-        id: orderId,
-        orderCode,
-        userId: currentUser.id,
-        userEmail: currentUser.email,
-        userName: currentUser.fullName,
-        subtotal,
-        discountAmount,
-        totalAmount,
-        couponCode: validCoupon?.code,
-        status: 'completed',
-        items: itemsToBuy.map((p) => ({
-          id: makeId('oi'),
-          productId: p.id,
-          productName: p.name,
-          productSlug: p.slug,
-          category: p.category,
-          priceAtPurchase: p.price,
-          versionAtPurchase: p.currentVersion,
-        })),
-        createdAt: nowIso,
-      };
-
-      const balanceBefore = currentUser.balance;
-      const balanceAfter = balanceBefore - totalAmount;
-
-      commitDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === currentUser.id ? { ...u, balance: balanceAfter, lastActiveAt: nowIso } : u,
-        ),
-        coupons: validCoupon
-          ? prev.coupons.map((c) =>
-              c.id === validCoupon.id ? { ...c, usedCount: c.usedCount + 1 } : c,
-            )
-          : prev.coupons,
-        orders: [newOrder, ...prev.orders],
-        library: [
-          ...itemsToBuy.map((p) => ({
-            id: makeId('lib'),
-            userId: currentUser.id,
-            productId: p.id,
-            orderId,
-            unlockedAt: nowIso,
-          })),
-          ...prev.library,
-        ],
-        transactions: [
-          {
-            id: makeId('tx'),
-            userId: currentUser.id,
-            userEmail: currentUser.email,
-            userName: currentUser.fullName,
-            type: 'purchase',
-            amount: -totalAmount,
-            balanceBefore,
-            balanceAfter,
-            referenceCode: orderCode,
-            note: `Thanh toán đơn hàng ${orderCode}${validCoupon ? ` (Mã ${validCoupon.code})` : ''}`,
-            createdAt: nowIso,
-          },
-          ...prev.transactions,
-        ],
-      }));
+      const { error } = await supabase.rpc('purchase_products_with_wallet', {
+        p_product_ids: itemsToBuy.map((i) => i.id),
+        p_coupon_code: cleanCouponCode,
+      });
+      if (error) return { ok: false, message: error.message };
 
       setCartProductIds([]);
       setCartOpen(false);
+      await syncFromSupabase(currentUser.id);
       pushToast({
         tone: 'success',
-        title: `Thanh toán ${orderCode} thành công`,
+        title: 'Thanh toán thành công',
         message: `Đã mở khóa ${itemsToBuy.length} sản phẩm trong Kho Tool của bạn.`,
       });
-      return { ok: true, data: newOrder };
+      return { ok: true };
     },
-    [
-      commitDb,
-      currentUser,
-      db.products,
-      mode,
-      ownedProductIds,
-      pushToast,
-      syncFromSupabase,
-      validateCoupon,
-    ],
+    [currentUser, db.products, ownedProductIds, pushToast, syncFromSupabase, validateCoupon],
   );
 
   // Deposits
   const createDepositRequest = useCallback(
-    async (
-      amount: number,
-      transferContent: string,
-      autoApproveSandbox = false,
-    ): Promise<ActionResult<DepositRequest | undefined>> => {
+    async (amount: number, transferContent: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, message: NOT_CONFIGURED_MSG };
+      }
       if (!currentUser) {
         return { ok: false, message: 'Vui lòng đăng nhập để nạp tiền vào ví.' };
       }
       if (currentUser.status !== 'active') {
         return { ok: false, message: 'Tài khoản của bạn đang bị khóa, không thể tạo lệnh nạp.' };
       }
+
       const roundedAmount = Math.round(amount);
       if (!Number.isFinite(roundedAmount) || roundedAmount < MIN_DEPOSIT_AMOUNT) {
         return { ok: false, message: 'Số tiền nạp tối thiểu là 10.000 ₫.' };
@@ -639,6 +545,7 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
           message: `Số tiền nạp tối đa mỗi lệnh là ${formatVND(MAX_DEPOSIT_AMOUNT)}.`,
         };
       }
+
       const cleanMemo = transferContent.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
       if (cleanMemo.length < 4 || cleanMemo.length > 48) {
         return { ok: false, message: 'Nội dung chuyển khoản không hợp lệ.' };
@@ -650,98 +557,40 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         };
       }
 
-      const nowIso = new Date().toISOString();
       const depositCode = `DEP-${new Date()
         .toISOString()
         .slice(2, 10)
         .replace(/-/g, '')}-${randomAlphanumeric(4)}`;
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.from('deposit_requests').insert({
-          deposit_code: depositCode,
-          user_id: currentUser.id,
-          amount: roundedAmount,
-          bank_code: db.settings.bankCode,
-          account_no: db.settings.accountNo,
-          transfer_content: cleanMemo,
-          status: 'pending',
-        });
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({
-          tone: 'success',
-          title: 'Đã gửi yêu cầu nạp tiền',
-          message: `Mã lệnh ${depositCode} đang chờ đối soát.`,
-        });
-        return { ok: true, data: undefined };
-      }
-
-      const depositId = makeId('dep');
-      const newDeposit: DepositRequest = {
-        id: depositId,
-        depositCode,
-        userId: currentUser.id,
-        userEmail: currentUser.email,
-        userName: currentUser.fullName,
+      const { error } = await supabase.from('deposit_requests').insert({
+        deposit_code: depositCode,
+        user_id: currentUser.id,
         amount: roundedAmount,
-        bankCode: db.settings.bankCode,
-        accountNo: db.settings.accountNo,
-        transferContent: cleanMemo,
-        status: autoApproveSandbox ? 'approved' : 'pending',
-        note: autoApproveSandbox ? 'Duyệt tự động giả lập (Sandbox Webhook)' : undefined,
-        processedBy: autoApproveSandbox ? 'Hệ thống đối soát tự động' : undefined,
-        processedAt: autoApproveSandbox ? nowIso : undefined,
-        createdAt: nowIso,
-      };
+        bank_code: db.settings.bankCode,
+        account_no: db.settings.accountNo,
+        transfer_content: cleanMemo,
+        status: 'pending',
+      });
+      if (error) return { ok: false, message: error.message };
 
-      const balanceBefore = currentUser.balance;
-      const balanceAfter = autoApproveSandbox ? balanceBefore + roundedAmount : balanceBefore;
-
-      commitDb((prev) => ({
-        ...prev,
-        deposits: [newDeposit, ...prev.deposits],
-        users: autoApproveSandbox
-          ? prev.users.map((u) => (u.id === currentUser.id ? { ...u, balance: balanceAfter } : u))
-          : prev.users,
-        transactions: autoApproveSandbox
-          ? [
-              {
-                id: makeId('tx'),
-                userId: currentUser.id,
-                userEmail: currentUser.email,
-                userName: currentUser.fullName,
-                type: 'deposit',
-                amount: roundedAmount,
-                balanceBefore,
-                balanceAfter,
-                referenceCode: depositCode,
-                note: `Nạp ví VietQR tự động (${cleanMemo})`,
-                createdAt: nowIso,
-              },
-              ...prev.transactions,
-            ]
-          : prev.transactions,
-      }));
-
+      await syncFromSupabase(currentUser.id);
       pushToast({
         tone: 'success',
-        title: autoApproveSandbox
-          ? `Đã cộng ${formatVND(roundedAmount)} vào ví`
-          : `Đã tạo lệnh nạp ${depositCode}`,
-        message: autoApproveSandbox
-          ? 'Mô phỏng webhook ngân hàng duyệt tự động thành công.'
-          : 'Lệnh nạp đã chuyển tới Admin Dashboard để xác nhận.',
+        title: `Đã gửi lệnh nạp ${depositCode}`,
+        message: 'Hệ thống & Admin đang đối soát giao dịch chuyển khoản của bạn.',
       });
-
-      return { ok: true, data: newDeposit };
+      return { ok: true };
     },
-    [commitDb, currentUser, db.deposits, db.settings, mode, pushToast, syncFromSupabase],
+    [currentUser, db.deposits, db.settings, pushToast, syncFromSupabase],
   );
 
   // One-time verification code for Telegram account linking
   const generateTelegramLinkCode = useCallback(async (): Promise<
-    ActionResult<{ readonly code: string; readonly expiresAt: string } | undefined>
+    ActionResult<{ readonly code: string; readonly expiresAt: string }>
   > => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, message: NOT_CONFIGURED_MSG };
+    }
     if (!currentUser) {
       return { ok: false, message: 'Vui lòng đăng nhập để tạo mã liên kết Telegram.' };
     }
@@ -749,39 +598,34 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       return { ok: false, message: 'Tài khoản đang bị khóa, không thể liên kết Telegram.' };
     }
 
-    if (mode === 'supabase' && supabase) {
-      const { data, error } = await supabase.rpc('generate_telegram_link_code');
-      if (error || !data || typeof data !== 'object') {
-        return {
-          ok: false,
-          message: error?.message ?? 'Không thể tạo mã xác thực liên kết Telegram.',
-        };
-      }
-      const payload = data as { code?: string; expires_at?: string };
-      if (!payload.code || !payload.expires_at) {
-        return { ok: false, message: 'Phản hồi mã liên kết không hợp lệ.' };
-      }
-      pushToast({
-        tone: 'success',
-        title: 'Đã tạo mã liên kết Telegram',
-        message: 'Mã có hiệu lực trong 10 phút và chỉ dùng 1 lần.',
-      });
-      return { ok: true, data: { code: payload.code, expiresAt: payload.expires_at } };
+    const { data, error } = await supabase.rpc('generate_telegram_link_code');
+    if (error || !data || typeof data !== 'object') {
+      return {
+        ok: false,
+        message: error?.message ?? 'Không thể tạo mã xác thực liên kết Telegram.',
+      };
     }
 
-    const demoCode = 'DEMO-USER';
-    const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+    const payload = data as { code?: string; expires_at?: string };
+    if (!payload.code || !payload.expires_at) {
+      return { ok: false, message: 'Phản hồi mã liên kết không hợp lệ.' };
+    }
+
     pushToast({
       tone: 'success',
-      title: 'Đã tạo mã liên kết Demo',
-      message: 'Nhắn /lienket DEMO-USER cho Bot Telegram để thử nghiệm.',
+      title: 'Đã tạo mã liên kết Telegram',
+      message: 'Mã có hiệu lực trong 10 phút và chỉ sử dụng 1 lần.',
     });
-    return { ok: true, data: { code: demoCode, expiresAt } };
-  }, [currentUser, mode, pushToast]);
+    return { ok: true, data: { code: payload.code, expiresAt: payload.expires_at } };
+  }, [currentUser, pushToast]);
 
-  // Download release
+  // Download release (Signed URL from private Supabase Storage + atomic download counter)
   const downloadRelease = useCallback(
     async (productId: string, releaseId?: string) => {
+      if (!isSupabaseConfigured || !supabase) {
+        pushToast({ tone: 'error', title: NOT_CONFIGURED_MSG });
+        return;
+      }
       const product = productByIdMap.get(productId);
       if (!product) return;
 
@@ -814,187 +658,141 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         return;
       }
 
-      await triggerReleaseDownload(product.name, targetRelease, db.settings.brandName);
+      const res = await triggerReleaseDownload(targetRelease);
+      if (!res.ok) {
+        pushToast({ tone: 'error', title: 'Không thể tải tệp', message: res.message });
+        return;
+      }
 
-      commitDb((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === productId ? { ...p, totalDownloads: p.totalDownloads + 1 } : p,
-        ),
-      }));
+      await supabase.rpc('record_release_download', { p_product_id: productId });
+      await syncFromSupabase(currentUser.id);
 
       pushToast({
         tone: 'success',
         title: `Đang tải ${targetRelease.fileName}`,
-        message: `Phiên bản ${targetRelease.version} — SHA-256 đã xác thực.`,
+        message: `Phiên bản ${targetRelease.version} — Liên kết tải an toàn đã mở.`,
       });
     },
     [
-      commitDb,
       currentUser,
-      db.settings.brandName,
       ownedProductIds,
       productByIdMap,
       pushToast,
       releasesByProductIdMap,
+      syncFromSupabase,
     ],
   );
 
   // Admin: Products
   const saveProduct = useCallback(
     async (input: ProductFormInput, existingId?: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Bạn không có quyền quản trị để thực hiện thao tác này.' };
       }
+
       const cleanName = input.name.trim();
       if (!cleanName) return { ok: false, message: 'Tên sản phẩm không được để trống.' };
       const finalSlug = slugify(input.slug?.trim() || cleanName);
       const safeCoverUrl = toSafeAssetUrl(input.coverUrl);
       const nowIso = new Date().toISOString();
 
-      if (mode === 'supabase' && supabase) {
-        const payload = {
-          slug: finalSlug,
-          name: cleanName,
-          short_description: input.shortDescription,
-          description: input.description,
-          category: input.category,
-          platform: input.platform,
-          target_name: input.targetName,
-          price: input.price,
-          original_price: input.originalPrice ?? null,
-          status: input.status,
-          status_note: input.statusNote ?? null,
-          is_featured: input.isFeatured,
-          is_published: input.isPublished,
-          cover_url: safeCoverUrl,
-          requirements: input.requirements,
-          features: input.features,
-          updated_at: nowIso,
-        };
-        const { error } = existingId
-          ? await supabase.from('products').update(payload).eq('id', existingId)
-          : await supabase.from('products').insert(payload);
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({
-          tone: 'success',
-          title: existingId ? 'Đã cập nhật sản phẩm' : 'Đã tạo sản phẩm mới',
-        });
-        return { ok: true };
-      }
+      const payload = {
+        slug: finalSlug,
+        name: cleanName,
+        short_description: input.shortDescription,
+        description: input.description,
+        category: input.category,
+        platform: input.platform,
+        target_name: input.targetName,
+        price: input.price,
+        original_price: input.originalPrice ?? null,
+        status: input.status,
+        status_note: input.statusNote ?? null,
+        is_featured: input.isFeatured,
+        is_published: input.isPublished,
+        cover_url: safeCoverUrl,
+        requirements: input.requirements,
+        features: input.features,
+        updated_at: nowIso,
+      };
 
-      if (existingId) {
-        commitDb((prev) => ({
-          ...prev,
-          products: prev.products.map((p) =>
-            p.id === existingId
-              ? {
-                  ...p,
-                  ...input,
-                  name: cleanName,
-                  slug: finalSlug,
-                  coverUrl: safeCoverUrl,
-                  updatedAt: nowIso,
-                }
-              : p,
-          ),
-        }));
-      } else {
-        const newProductId = makeId('prod');
-        const newProduct: Product = {
-          id: newProductId,
-          ...input,
-          name: cleanName,
-          slug: finalSlug,
-          coverUrl: safeCoverUrl,
-          currentVersion: 'v1.0.0',
-          totalDownloads: 0,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        const initialRelease: ProductRelease = {
-          id: makeId('rel'),
-          productId: newProductId,
-          version: 'v1.0.0',
-          releaseNotes: 'Phiên bản phát hành đầu tiên chính thức trên hệ thống.',
-          changes: [{ type: 'added', text: 'Khởi chạy bản phát hành ổn định đầu tiên.' }],
-          fileName: `${finalSlug}_v1.0.0.zip`,
-          fileSize: '24.0 MB',
-          fileUrl: `releases/${finalSlug}/${finalSlug}_v1.0.0.zip`,
-          sha256: 'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3',
-          isLatest: true,
-          releasedAt: nowIso,
-        };
-        commitDb((prev) => ({
-          ...prev,
-          products: [newProduct, ...prev.products],
-          releases: [initialRelease, ...prev.releases],
-        }));
-      }
+      const { error } = existingId
+        ? await supabase.from('products').update(payload).eq('id', existingId)
+        : await supabase.from('products').insert(payload);
 
+      if (error) return { ok: false, message: error.message };
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: 'success',
-        title: existingId ? `Đã cập nhật ${cleanName}` : `Đã thêm ${cleanName}`,
+        title: existingId ? `Đã cập nhật ${cleanName}` : `Đã tạo sản phẩm ${cleanName}`,
       });
       return { ok: true };
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const deleteProduct = useCallback(
     async (productId: string) => {
-      if (!isActiveAdmin) return;
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('products').delete().eq('id', productId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          products: prev.products.filter((p) => p.id !== productId),
-          releases: prev.releases.filter((r) => r.productId !== productId),
-        }));
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
+      const { error } = await supabase.from('products').delete().eq('id', productId);
+      if (error) {
+        pushToast({ tone: 'error', title: 'Không thể xóa sản phẩm', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'info', title: 'Đã xóa sản phẩm khỏi danh mục' });
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const updateToolStatus = useCallback(
     async (productId: string, status: ToolStatus, statusNote?: string) => {
-      if (!isActiveAdmin) return;
-      const nowIso = new Date().toISOString();
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('products')
-          .update({ status, status_note: statusNote ?? null, updated_at: nowIso })
-          .eq('id', productId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          products: prev.products.map((p) =>
-            p.id === productId
-              ? {
-                  ...p,
-                  status,
-                  statusNote: statusNote !== undefined ? statusNote : p.statusNote,
-                  updatedAt: nowIso,
-                }
-              : p,
-          ),
-        }));
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
+      const { error } = await supabase
+        .from('products')
+        .update({ status, status_note: statusNote ?? null, updated_at: new Date().toISOString() })
+        .eq('id', productId);
+
+      if (error) {
+        pushToast({ tone: 'error', title: 'Cập nhật trạng thái thất bại', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'success', title: 'Đã đồng bộ trạng thái Tool lên cửa hàng' });
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
+  );
+
+  const uploadReleaseFile = useCallback(
+    async (
+      productSlug: string,
+      version: string,
+      file: File,
+    ): Promise<ActionResult<UploadedReleaseMetadata>> => {
+      if (!isActiveAdmin) {
+        return { ok: false, message: 'Bạn không có quyền tải tệp phát hành lên hệ thống.' };
+      }
+      const res = await uploadReleaseArchive(productSlug, version, file);
+      if (res.ok) {
+        pushToast({
+          tone: 'success',
+          title: `Đã tải lên ${res.data.fileName}`,
+          message: `Dung lượng ${res.data.fileSize} — đã tự động tính SHA-256.`,
+        });
+      }
+      return res;
+    },
+    [isActiveAdmin, pushToast],
   );
 
   const publishRelease = useCallback(
     async (productId: string, input: ReleaseFormInput): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Bạn không có quyền phát hành phiên bản mới.' };
       }
+
       const cleanVersion = input.version.trim();
       const cleanFileName = sanitizeFileName(input.fileName.trim());
       if (!cleanVersion || !input.fileName.trim()) {
@@ -1002,78 +800,64 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       }
 
       const rawFileUrl = input.fileUrl.trim();
-      let safeFileUrl = `releases/${productId}/${cleanFileName}`;
-      if (rawFileUrl) {
-        const httpsUrl = toSafeExternalUrl(rawFileUrl, '');
-        if (httpsUrl) {
-          safeFileUrl = httpsUrl;
-        } else if (isSafeStoragePath(rawFileUrl)) {
-          safeFileUrl = rawFileUrl;
-        } else {
-          return {
-            ok: false,
-            message:
-              'Đường dẫn file không hợp lệ. Chỉ chấp nhận đường dẫn Storage nội bộ (không chứa "..") hoặc link HTTPS.',
-          };
-        }
+      if (!rawFileUrl) {
+        return {
+          ok: false,
+          message:
+            'Vui lòng tải tệp lên Supabase Storage hoặc nhập đường dẫn tệp tải (Storage path / link HTTPS).',
+        };
+      }
+
+      let safeFileUrl = '';
+      const httpsUrl = toSafeExternalUrl(rawFileUrl, '');
+      if (httpsUrl) {
+        safeFileUrl = httpsUrl;
+      } else if (isSafeStoragePath(rawFileUrl)) {
+        safeFileUrl = rawFileUrl;
+      } else {
+        return {
+          ok: false,
+          message:
+            'Đường dẫn tệp không hợp lệ. Chỉ chấp nhận đường dẫn Storage nội bộ (không chứa "..") hoặc link HTTPS.',
+        };
+      }
+
+      const cleanSha = input.sha256.trim().toLowerCase();
+      if (cleanSha && !/^[a-f0-9]{64}$/.test(cleanSha)) {
+        return {
+          ok: false,
+          message: 'Mã băm SHA-256 phải gồm đúng 64 ký tự thập lục phân (0-9, a-f).',
+        };
       }
 
       const nowIso = new Date().toISOString();
+      const { error: resetLatestErr } = await supabase
+        .from('product_releases')
+        .update({ is_latest: false })
+        .eq('product_id', productId);
+      if (resetLatestErr) return { ok: false, message: resetLatestErr.message };
 
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('product_releases')
-          .update({ is_latest: false })
-          .eq('product_id', productId);
-        const { error } = await supabase.from('product_releases').insert({
-          product_id: productId,
-          version: cleanVersion,
-          release_notes: input.releaseNotes,
-          changes: input.changes,
-          file_name: cleanFileName,
-          file_size: input.fileSize,
-          file_url: safeFileUrl,
-          sha256: input.sha256,
-          is_latest: true,
-          released_at: nowIso,
-        });
-        if (error) return { ok: false, message: error.message };
-        await supabase
-          .from('products')
-          .update({ current_version: cleanVersion, updated_at: nowIso })
-          .eq('id', productId);
-        await syncFromSupabase();
-        pushToast({ tone: 'success', title: `Đã phát hành ${cleanVersion}` });
-        return { ok: true };
-      }
-
-      const newRelease: ProductRelease = {
-        id: makeId('rel'),
-        productId,
+      const { error: insertErr } = await supabase.from('product_releases').insert({
+        product_id: productId,
         version: cleanVersion,
-        releaseNotes: input.releaseNotes.trim(),
+        release_notes: input.releaseNotes.trim(),
         changes: input.changes,
-        fileName: cleanFileName,
-        fileSize: input.fileSize.trim() || '32.0 MB',
-        fileUrl: safeFileUrl,
-        sha256:
-          input.sha256.trim() ||
-          '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-        isLatest: true,
-        releasedAt: nowIso,
-      };
+        file_name: cleanFileName,
+        file_size: input.fileSize.trim(),
+        file_url: safeFileUrl,
+        sha256: cleanSha,
+        is_latest: true,
+        released_at: nowIso,
+      });
+      if (insertErr) return { ok: false, message: insertErr.message };
 
-      commitDb((prev) => ({
-        ...prev,
-        releases: [
-          newRelease,
-          ...prev.releases.map((r) => (r.productId === productId ? { ...r, isLatest: false } : r)),
-        ],
-        products: prev.products.map((p) =>
-          p.id === productId ? { ...p, currentVersion: cleanVersion, updatedAt: nowIso } : p,
-        ),
-      }));
+      const { error: prodErr } = await supabase
+        .from('products')
+        .update({ current_version: cleanVersion, updated_at: nowIso })
+        .eq('id', productId);
+      if (prodErr) return { ok: false, message: prodErr.message };
 
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: 'success',
         title: `Đã phát hành phiên bản ${cleanVersion}`,
@@ -1081,307 +865,166 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       });
       return { ok: true };
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const deleteRelease = useCallback(
     async (releaseId: string) => {
-      if (!isActiveAdmin) return;
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('product_releases').delete().eq('id', releaseId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          releases: prev.releases.filter((r) => r.id !== releaseId),
-        }));
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
+      const { error } = await supabase.from('product_releases').delete().eq('id', releaseId);
+      if (error) {
+        pushToast({ tone: 'error', title: 'Không thể xóa bản phát hành', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'info', title: 'Đã xóa bản phát hành' });
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   // Admin: Deposits & Orders
   const approveDeposit = useCallback(
     async (depositId: string, note?: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Không có quyền duyệt yêu cầu nạp tiền.' };
       }
+
       const target = db.deposits.find((d) => d.id === depositId);
       if (!target || target.status !== 'pending') {
         return { ok: false, message: 'Yêu cầu nạp tiền không ở trạng thái chờ duyệt.' };
       }
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.rpc('approve_deposit', {
-          p_deposit_id: depositId,
-          p_note: note ?? null,
-        });
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({ tone: 'success', title: `Đã duyệt lệnh nạp ${target.depositCode}` });
-        return { ok: true };
-      }
-
-      const nowIso = new Date().toISOString();
-      const user = db.users.find((u) => u.id === target.userId);
-      if (!user || user.status !== 'active') {
-        return { ok: false, message: 'Tài khoản nhận nạp không tồn tại hoặc đang bị khóa.' };
-      }
-
-      const balanceBefore = user.balance;
-      const balanceAfter = balanceBefore + target.amount;
-
-      commitDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === user.id ? { ...u, balance: balanceAfter } : u)),
-        deposits: prev.deposits.map((d) =>
-          d.id === depositId && d.status === 'pending'
-            ? {
-                ...d,
-                status: 'approved',
-                note: note?.trim() || 'Admin đã kiểm tra biến động ngân hàng và xác nhận.',
-                processedBy: currentUser?.fullName ?? 'Admin',
-                processedAt: nowIso,
-              }
-            : d,
-        ),
-        transactions: [
-          {
-            id: makeId('tx'),
-            userId: user.id,
-            userEmail: user.email,
-            userName: user.fullName,
-            type: 'deposit',
-            amount: target.amount,
-            balanceBefore,
-            balanceAfter,
-            referenceCode: target.depositCode,
-            note: `Admin duyệt nạp VietQR (${target.transferContent})`,
-            createdAt: nowIso,
-          },
-          ...prev.transactions,
-        ],
-      }));
-
-      pushToast({
-        tone: 'success',
-        title: `Đã duyệt nạp ${formatVND(target.amount)}`,
-        message: `Đã cộng trực tiếp vào ví của ${user.fullName}.`,
+      const { error } = await supabase.rpc('approve_deposit', {
+        p_deposit_id: depositId,
+        p_note: note ?? null,
       });
+      if (error) return { ok: false, message: error.message };
+
+      await syncFromSupabase(currentUser?.id ?? null);
+      pushToast({ tone: 'success', title: `Đã duyệt lệnh nạp ${target.depositCode}` });
       return { ok: true };
     },
-    [commitDb, currentUser?.fullName, db.deposits, db.users, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.deposits, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const rejectDeposit = useCallback(
     async (depositId: string, reason: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Không có quyền từ chối yêu cầu nạp tiền.' };
       }
+
       const target = db.deposits.find((d) => d.id === depositId);
       if (!target || target.status !== 'pending') {
         return { ok: false, message: 'Chỉ có thể từ chối lệnh nạp đang ở trạng thái chờ duyệt.' };
       }
 
-      const nowIso = new Date().toISOString();
       const cleanReason = reason.trim() || 'Không tìm thấy giao dịch chuyển khoản tương ứng.';
+      const { error } = await supabase
+        .from('deposit_requests')
+        .update({
+          status: 'rejected',
+          note: cleanReason,
+          processed_by: currentUser?.id ?? null,
+          processed_at: new Date().toISOString(),
+        })
+        .eq('id', depositId)
+        .eq('status', 'pending');
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase
-          .from('deposit_requests')
-          .update({
-            status: 'rejected',
-            note: cleanReason,
-            processed_by: currentUser?.id ?? null,
-            processed_at: nowIso,
-          })
-          .eq('id', depositId)
-          .eq('status', 'pending');
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({ tone: 'info', title: 'Đã từ chối lệnh nạp tiền' });
-        return { ok: true };
-      }
-
-      commitDb((prev) => ({
-        ...prev,
-        deposits: prev.deposits.map((d) =>
-          d.id === depositId && d.status === 'pending'
-            ? {
-                ...d,
-                status: 'rejected',
-                note: cleanReason,
-                processedBy: currentUser?.fullName ?? 'Admin',
-                processedAt: nowIso,
-              }
-            : d,
-        ),
-      }));
-      pushToast({ tone: 'info', title: 'Đã từ chối yêu cầu nạp tiền' });
+      if (error) return { ok: false, message: error.message };
+      await syncFromSupabase(currentUser?.id ?? null);
+      pushToast({ tone: 'info', title: 'Đã từ chối lệnh nạp tiền' });
       return { ok: true };
     },
-    [commitDb, currentUser?.fullName, currentUser?.id, db.deposits, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.deposits, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const refundOrder = useCallback(
     async (orderId: string, reason?: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Không có quyền hoàn tiền đơn hàng.' };
       }
+
       const order = db.orders.find((o) => o.id === orderId);
       if (!order || order.status === 'refunded') {
         return { ok: false, message: 'Đơn hàng không thể hoàn tiền.' };
       }
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.rpc('refund_order', {
-          p_order_id: orderId,
-          p_reason: reason ?? null,
-        });
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({
-          tone: 'success',
-          title: `Đã hoàn ${formatVND(order.totalAmount)} về ví khách`,
-        });
-        return { ok: true };
-      }
+      const { error } = await supabase.rpc('refund_order', {
+        p_order_id: orderId,
+        p_reason: reason ?? null,
+      });
+      if (error) return { ok: false, message: error.message };
 
-      const user = db.users.find((u) => u.id === order.userId);
-      if (!user) return { ok: false, message: 'Không tìm thấy người mua.' };
-
-      const nowIso = new Date().toISOString();
-      const balanceBefore = user.balance;
-      const balanceAfter = balanceBefore + order.totalAmount;
-
-      commitDb((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status: 'refunded' } : o)),
-        users: prev.users.map((u) => (u.id === user.id ? { ...u, balance: balanceAfter } : u)),
-        library: prev.library.filter((l) => l.orderId !== orderId),
-        transactions: [
-          {
-            id: makeId('tx'),
-            userId: user.id,
-            userEmail: user.email,
-            userName: user.fullName,
-            type: 'refund',
-            amount: order.totalAmount,
-            balanceBefore,
-            balanceAfter,
-            referenceCode: order.orderCode,
-            note: reason?.trim() || `Hoàn tiền đơn hàng ${order.orderCode} về ví`,
-            createdAt: nowIso,
-          },
-          ...prev.transactions,
-        ],
-      }));
-
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: 'success',
         title: `Đã hoàn ${formatVND(order.totalAmount)} về ví khách`,
-        message: `Đơn ${order.orderCode} đã chuyển sang trạng thái Đã hoàn tiền.`,
       });
       return { ok: true };
     },
-    [commitDb, db.orders, db.users, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.orders, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   // Admin: Users
   const adjustUserBalance = useCallback(
     async (userId: string, delta: number, note: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Không có quyền điều chỉnh số dư.' };
       }
       if (!Number.isFinite(delta) || delta === 0) {
         return { ok: false, message: 'Số tiền điều chỉnh phải khác 0.' };
       }
-      const target = db.users.find((u) => u.id === userId);
-      if (!target) return { ok: false, message: 'Không tìm thấy khách hàng.' };
-      if (target.balance + delta < 0) {
-        return { ok: false, message: 'Số dư sau khi trừ không thể nhỏ hơn 0 ₫.' };
-      }
 
-      if (mode === 'supabase' && supabase) {
-        const { error } = await supabase.rpc('admin_adjust_balance', {
-          p_target_user_id: userId,
-          p_delta: delta,
-          p_note: note,
-        });
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({ tone: 'success', title: 'Đã cập nhật số dư khách hàng' });
-        return { ok: true };
-      }
-
-      const nowIso = new Date().toISOString();
-      const before = target.balance;
-      const after = before + delta;
-
-      commitDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === userId ? { ...u, balance: after } : u)),
-        transactions: [
-          {
-            id: makeId('tx'),
-            userId: target.id,
-            userEmail: target.email,
-            userName: target.fullName,
-            type: delta > 0 ? 'admin_credit' : 'admin_debit',
-            amount: delta,
-            balanceBefore: before,
-            balanceAfter: after,
-            referenceCode: `ADJ-${randomAlphanumeric(6)}`,
-            note: note.trim() || 'Điều chỉnh số dư từ Quản trị viên',
-            createdAt: nowIso,
-          },
-          ...prev.transactions,
-        ],
-      }));
-
-      pushToast({
-        tone: 'success',
-        title: delta > 0 ? `Đã cộng ${formatVND(delta)}` : `Đã trừ ${formatVND(Math.abs(delta))}`,
-        message: `Số dư mới của ${target.fullName}: ${formatVND(after)}`,
+      const { error } = await supabase.rpc('admin_adjust_balance', {
+        p_target_user_id: userId,
+        p_delta: delta,
+        p_note: note,
       });
+      if (error) return { ok: false, message: error.message };
+
+      await syncFromSupabase(currentUser?.id ?? null);
+      pushToast({ tone: 'success', title: 'Đã cập nhật số dư khách hàng' });
       return { ok: true };
     },
-    [commitDb, db.users, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const toggleUserBan = useCallback(
     async (userId: string) => {
-      if (!isActiveAdmin) return;
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
       const target = db.users.find((u) => u.id === userId);
       if (!target) return;
       if (target.id === currentUser?.id) {
         pushToast({ tone: 'error', title: 'Không thể tự khóa tài khoản đang đăng nhập' });
         return;
       }
-      const nextStatus = target.status === 'active' ? 'banned' : 'active';
 
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('profiles').update({ status: nextStatus }).eq('id', userId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)),
-        }));
+      const nextStatus = target.status === 'active' ? 'banned' : 'active';
+      const { error } = await supabase
+        .from('profiles')
+        .update({ status: nextStatus })
+        .eq('id', userId);
+      if (error) {
+        pushToast({ tone: 'error', title: 'Thao tác thất bại', message: error.message });
+        return;
       }
 
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: nextStatus === 'banned' ? 'warning' : 'success',
         title: nextStatus === 'banned' ? `Đã khóa ${target.fullName}` : `Đã mở khóa ${target.fullName}`,
       });
     },
-    [commitDb, currentUser?.id, db.users, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.users, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const updateUserRole = useCallback(
     async (userId: string, role: UserRole) => {
-      if (!isActiveAdmin) return;
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
       const target = db.users.find((u) => u.id === userId);
       if (!target) return;
       if (target.id === currentUser?.id && role !== 'admin') {
@@ -1389,126 +1032,99 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
         return;
       }
 
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('profiles').update({ role }).eq('id', userId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, role } : u)),
-        }));
+      const { error } = await supabase.from('profiles').update({ role }).eq('id', userId);
+      if (error) {
+        pushToast({ tone: 'error', title: 'Cập nhật vai trò thất bại', message: error.message });
+        return;
       }
 
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: 'success',
         title: `Đã đổi vai trò ${target.fullName}`,
         message: role === 'admin' ? 'Đã cấp quyền Quản trị viên.' : 'Đã chuyển về quyền Khách hàng.',
       });
     },
-    [commitDb, currentUser?.id, db.users, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.users, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   // Admin: Coupons
   const saveCoupon = useCallback(
     async (input: CouponFormInput, existingId?: string): Promise<ActionResult> => {
+      if (!isSupabaseConfigured || !supabase) return { ok: false, message: NOT_CONFIGURED_MSG };
       if (!isActiveAdmin) {
         return { ok: false, message: 'Không có quyền quản lý mã giảm giá.' };
       }
+
       const code = input.code.trim().toUpperCase().replace(/\s+/g, '');
       if (!code) return { ok: false, message: 'Mã giảm giá không được để trống.' };
 
-      if (!existingId && db.coupons.some((c) => c.code.toUpperCase() === code)) {
-        return { ok: false, message: `Mã ${code} đã tồn tại.` };
-      }
+      const payload = {
+        code,
+        description: input.description,
+        discount_type: input.discountType,
+        discount_value: input.discountValue,
+        min_order_amount: input.minOrderAmount,
+        max_discount_amount: input.maxDiscountAmount ?? null,
+        max_uses: input.maxUses,
+        expires_at: input.expiresAt,
+        is_active: input.isActive,
+      };
 
-      if (mode === 'supabase' && supabase) {
-        const payload = {
-          code,
-          description: input.description,
-          discount_type: input.discountType,
-          discount_value: input.discountValue,
-          min_order_amount: input.minOrderAmount,
-          max_discount_amount: input.maxDiscountAmount ?? null,
-          max_uses: input.maxUses,
-          expires_at: input.expiresAt,
-          is_active: input.isActive,
-        };
-        const { error } = existingId
-          ? await supabase.from('coupons').update(payload).eq('id', existingId)
-          : await supabase.from('coupons').insert(payload);
-        if (error) return { ok: false, message: error.message };
-        await syncFromSupabase();
-        pushToast({ tone: 'success', title: `Đã lưu mã giảm giá ${code}` });
-        return { ok: true };
-      }
+      const { error } = existingId
+        ? await supabase.from('coupons').update(payload).eq('id', existingId)
+        : await supabase.from('coupons').insert(payload);
 
-      if (existingId) {
-        commitDb((prev) => ({
-          ...prev,
-          coupons: prev.coupons.map((c) => (c.id === existingId ? { ...c, ...input, code } : c)),
-        }));
-      } else {
-        const next: Coupon = {
-          id: makeId('cpn'),
-          ...input,
-          code,
-          usedCount: 0,
-          createdAt: new Date().toISOString(),
-        };
-        commitDb((prev) => ({ ...prev, coupons: [next, ...prev.coupons] }));
-      }
+      if (error) return { ok: false, message: error.message };
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'success', title: `Đã lưu mã giảm giá ${code}` });
       return { ok: true };
     },
-    [commitDb, db.coupons, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const toggleCouponActive = useCallback(
     async (couponId: string) => {
-      if (!isActiveAdmin) return;
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
       const target = db.coupons.find((c) => c.id === couponId);
       if (!target) return;
       const nextActive = !target.isActive;
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('coupons').update({ is_active: nextActive }).eq('id', couponId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          coupons: prev.coupons.map((c) =>
-            c.id === couponId ? { ...c, isActive: nextActive } : c,
-          ),
-        }));
+      const { error } = await supabase
+        .from('coupons')
+        .update({ is_active: nextActive })
+        .eq('id', couponId);
+
+      if (error) {
+        pushToast({ tone: 'error', title: 'Cập nhật thất bại', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({
         tone: 'info',
         title: nextActive ? `Đã kích hoạt mã ${target.code}` : `Đã tạm ngưng mã ${target.code}`,
       });
     },
-    [commitDb, db.coupons, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, db.coupons, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   const deleteCoupon = useCallback(
     async (couponId: string) => {
-      if (!isActiveAdmin) return;
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('coupons').delete().eq('id', couponId);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          coupons: prev.coupons.filter((c) => c.id !== couponId),
-        }));
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
+      const { error } = await supabase.from('coupons').delete().eq('id', couponId);
+      if (error) {
+        pushToast({ tone: 'error', title: 'Không thể xóa mã giảm giá', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'info', title: 'Đã xóa mã giảm giá' });
     },
-    [commitDb, isActiveAdmin, mode, pushToast, syncFromSupabase],
+    [currentUser?.id, isActiveAdmin, pushToast, syncFromSupabase],
   );
 
   // Admin: Settings
   const updateSettings = useCallback(
     async (next: Partial<ShopSettings>) => {
-      if (!isActiveAdmin) return;
+      if (!isSupabaseConfigured || !supabase || !isActiveAdmin) return;
       const sanitizedTelegram =
         next.supportTelegram !== undefined
           ? toSafeExternalUrl(next.supportTelegram, db.settings.supportTelegram)
@@ -1518,71 +1134,54 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
           ? toSafeExternalUrl(next.supportDiscord, db.settings.supportDiscord)
           : undefined;
 
-      const safeNext: Partial<ShopSettings> = {
-        ...next,
-        ...(sanitizedTelegram !== undefined ? { supportTelegram: sanitizedTelegram } : {}),
-        ...(sanitizedDiscord !== undefined ? { supportDiscord: sanitizedDiscord } : {}),
-      };
+      const { error } = await supabase
+        .from('shop_settings')
+        .update({
+          brand_name: next.brandName,
+          tagline: next.tagline,
+          bank_code: next.bankCode,
+          bank_name: next.bankName,
+          account_no: next.accountNo,
+          account_name: next.accountName,
+          transfer_prefix: next.transferPrefix,
+          support_telegram: sanitizedTelegram ?? next.supportTelegram,
+          support_discord: sanitizedDiscord ?? next.supportDiscord,
+          announcement: next.announcement,
+        })
+        .eq('id', 1);
 
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('shop_settings')
-          .update({
-            brand_name: safeNext.brandName,
-            tagline: safeNext.tagline,
-            bank_code: safeNext.bankCode,
-            bank_name: safeNext.bankName,
-            account_no: safeNext.accountNo,
-            account_name: safeNext.accountName,
-            transfer_prefix: safeNext.transferPrefix,
-            support_telegram: safeNext.supportTelegram,
-            support_discord: safeNext.supportDiscord,
-            announcement: safeNext.announcement,
-          })
-          .eq('id', 1);
-        await syncFromSupabase();
-      } else {
-        commitDb((prev) => ({
-          ...prev,
-          settings: { ...prev.settings, ...safeNext },
-        }));
+      if (error) {
+        pushToast({ tone: 'error', title: 'Lưu cấu hình thất bại', message: error.message });
+        return;
       }
+      await syncFromSupabase(currentUser?.id ?? null);
       pushToast({ tone: 'success', title: 'Đã lưu cấu hình hệ thống & VietQR' });
     },
     [
-      commitDb,
+      currentUser?.id,
       db.settings.supportDiscord,
       db.settings.supportTelegram,
       isActiveAdmin,
-      mode,
       pushToast,
       syncFromSupabase,
     ],
   );
 
-  const resetDemoData = useCallback(() => {
-    if (!isActiveAdmin || mode !== 'demo') return;
-    const fresh = resetLocalDatabase();
-    setDb(fresh);
-    setCurrentUserId('usr-admin-01');
-    saveUserId('usr-admin-01');
-    setCartProductIds([]);
-    pushToast({ tone: 'info', title: 'Đã khôi phục toàn bộ dữ liệu mẫu ban đầu' });
-  }, [isActiveAdmin, mode, pushToast]);
-
   const appValue = useMemo<AppContextValue>(
     () => ({
       db,
-      mode,
+      isConfigured: isSupabaseConfigured,
       loading,
+      syncError,
       currentUser,
       ownedProductIds,
       productByIdMap,
       releasesByProductIdMap,
+      refreshData,
       login,
       register,
+      resetPassword,
       logout,
-      quickSwitchDemoUser,
       validateCoupon,
       checkoutWithWallet,
       createDepositRequest,
@@ -1591,6 +1190,7 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       saveProduct,
       deleteProduct,
       updateToolStatus,
+      uploadReleaseFile,
       publishRelease,
       deleteRelease,
       approveDeposit,
@@ -1603,20 +1203,20 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       toggleCouponActive,
       deleteCoupon,
       updateSettings,
-      resetDemoData,
     }),
     [
       db,
-      mode,
       loading,
+      syncError,
       currentUser,
       ownedProductIds,
       productByIdMap,
       releasesByProductIdMap,
+      refreshData,
       login,
       register,
+      resetPassword,
       logout,
-      quickSwitchDemoUser,
       validateCoupon,
       checkoutWithWallet,
       createDepositRequest,
@@ -1625,6 +1225,7 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       saveProduct,
       deleteProduct,
       updateToolStatus,
+      uploadReleaseFile,
       publishRelease,
       deleteRelease,
       approveDeposit,
@@ -1637,7 +1238,6 @@ export const AppProvider: React.FC<{ readonly children: React.ReactNode }> = ({ 
       toggleCouponActive,
       deleteCoupon,
       updateSettings,
-      resetDemoData,
     ],
   );
 

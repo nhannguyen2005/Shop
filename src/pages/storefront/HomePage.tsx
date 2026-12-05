@@ -39,7 +39,7 @@ const VALID_STATUSES = new Set<string>(['all', 'undetected', 'updating', 'mainte
 const VALID_SORTS = new Set<string>(['popular', 'updated', 'price_asc', 'price_desc']);
 
 export const HomePage: React.FC = () => {
-  const { db } = useApp();
+  const { db, loading, currentUser } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const search = searchParams.get('q') ?? '';
@@ -407,7 +407,31 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* Product Showcase Grid */}
-        {filteredProducts.length === 0 ? (
+        {loading ? (
+          <div
+            role="status"
+            className="aurora-card mt-6 px-6 py-16 text-center text-sm text-[var(--ink-muted)]"
+          >
+            Đang tải danh mục sản phẩm từ máy chủ…
+          </div>
+        ) : publishedProducts.length === 0 ? (
+          <div className="mt-6">
+            <EmptyState
+              title="Chưa có sản phẩm nào được mở bán"
+              description="Quản trị viên có thể thêm sản phẩm Tool MMO / Mod Game và tải tệp phát hành trực tiếp trong Admin Dashboard."
+              action={
+                currentUser?.role === 'admin' ? (
+                  <Link
+                    to="/admin/san-pham"
+                    className="btn-aurora inline-flex h-10 items-center rounded-xl px-5 text-sm font-semibold"
+                  >
+                    Thêm sản phẩm đầu tiên
+                  </Link>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="mt-6">
             <EmptyState
               title="Không tìm thấy sản phẩm phù hợp"

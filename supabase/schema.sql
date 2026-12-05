@@ -795,6 +795,42 @@ $$;
 revoke all on function public.admin_adjust_balance(uuid, bigint, text) from public, anon;
 grant execute on function public.admin_adjust_balance(uuid, bigint, text) to authenticated;
 
+-- D2. Ghi nhận lượt tải phiên bản đã mua (chỉ chủ sở hữu đang hoạt động hoặc Admin)
+create or replace function public.record_release_download(p_product_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    raise exception 'Vui lòng đăng nhập để tải tệp';
+  end if;
+
+  if not (
+    (select private.is_admin())
+    or exists (
+      select 1
+      from public.user_library ul
+      join public.profiles p on p.id = ul.user_id and p.status = 'active'
+      where ul.user_id = v_uid
+        and ul.product_id = p_product_id
+    )
+  ) then
+    raise exception 'Bạn chưa sở hữu sản phẩm này hoặc tài khoản đang bị khóa';
+  end if;
+
+  update public.products
+  set total_downloads = total_downloads + 1
+  where id = p_product_id;
+end;
+$$;
+
+revoke all on function public.record_release_download(uuid) from public, anon;
+grant execute on function public.record_release_download(uuid) to authenticated;
+
 -- E. Private Storage Bucket & RLS cho file release (chỉ chủ sở hữu hoặc Admin được đọc)
 insert into storage.buckets (id, name, public)
 values ('releases', 'releases', false)
@@ -1069,3 +1105,8 @@ begin
   end if;
 end
 $$;
+
+-- ============================================================================
+-- G. KÍCH HOẠT QUẢN TRỊ VIÊN ĐẦU TIÊN (Chạy 1 lần sau khi đăng ký tài khoản Admin trên web)
+-- ============================================================================
+-- update public.profiles set role = 'admin' where email = 'email_admin_cua_ban@domain.vn';

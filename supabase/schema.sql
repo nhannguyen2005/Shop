@@ -227,7 +227,6 @@ create table if not exists public.deposit_requests (
   id uuid primary key default gen_random_uuid(),
   deposit_code text not null unique,
   user_id uuid not null references public.profiles(id) on delete restrict,
-  amount bigint not null check (amount >= 10000),
   amount bigint not null check (amount >= 10000 and amount <= 500000000),
   bank_code text not null,
   account_no text not null,
@@ -332,11 +331,24 @@ create policy "Public read published products"
   using (is_published = true or (select private.is_admin()));
 
 drop policy if exists "Admin manage products" on public.products;
-create policy "Admin manage products"
-  on public.products for all
+drop policy if exists "Admin insert products" on public.products;
+create policy "Admin insert products"
+  on public.products for insert
+  to authenticated
+  with check ((select private.is_admin()));
+
+drop policy if exists "Admin update products" on public.products;
+create policy "Admin update products"
+  on public.products for update
   to authenticated
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
+
+drop policy if exists "Admin delete products" on public.products;
+create policy "Admin delete products"
+  on public.products for delete
+  to authenticated
+  using ((select private.is_admin()));
 
 drop policy if exists "Public read releases of published products" on public.product_releases;
 create policy "Public read releases of published products"
@@ -352,11 +364,24 @@ create policy "Public read releases of published products"
   );
 
 drop policy if exists "Admin manage releases" on public.product_releases;
-create policy "Admin manage releases"
-  on public.product_releases for all
+drop policy if exists "Admin insert releases" on public.product_releases;
+create policy "Admin insert releases"
+  on public.product_releases for insert
+  to authenticated
+  with check ((select private.is_admin()));
+
+drop policy if exists "Admin update releases" on public.product_releases;
+create policy "Admin update releases"
+  on public.product_releases for update
   to authenticated
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
+
+drop policy if exists "Admin delete releases" on public.product_releases;
+create policy "Admin delete releases"
+  on public.product_releases for delete
+  to authenticated
+  using ((select private.is_admin()));
 
 -- Coupons
 drop policy if exists "Authenticated read active coupons" on public.coupons;
@@ -366,11 +391,24 @@ create policy "Authenticated read active coupons"
   using (is_active = true or (select private.is_admin()));
 
 drop policy if exists "Admin manage coupons" on public.coupons;
-create policy "Admin manage coupons"
-  on public.coupons for all
+drop policy if exists "Admin insert coupons" on public.coupons;
+create policy "Admin insert coupons"
+  on public.coupons for insert
+  to authenticated
+  with check ((select private.is_admin()));
+
+drop policy if exists "Admin update coupons" on public.coupons;
+create policy "Admin update coupons"
+  on public.coupons for update
   to authenticated
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
+
+drop policy if exists "Admin delete coupons" on public.coupons;
+create policy "Admin delete coupons"
+  on public.coupons for delete
+  to authenticated
+  using ((select private.is_admin()));
 
 -- Orders & Order Items
 drop policy if exists "Users view own orders or admin views all" on public.orders;
@@ -429,8 +467,6 @@ drop policy if exists "Admin update deposit requests" on public.deposit_requests
 create policy "Admin update deposit requests"
   on public.deposit_requests for update
   to authenticated
-  using ((select private.is_admin()))
-  with check ((select private.is_admin()));
   using ((select private.is_admin()) and status = 'pending')
   with check ((select private.is_admin()) and status in ('approved', 'rejected'));
 
@@ -866,10 +902,8 @@ create policy "Admins upload and manage release files"
 -- F. TELEGRAM BOT INTEGRATION (Liên kết tài khoản, Ticket hỗ trợ, Duyệt nạp & Realtime)
 -- ============================================================================
 
--- Liên kết Telegram Chat ID vào hồ sơ người dùng (phục vụ /lienket, /taikhoan và báo duyệt nạp)
 -- Liên kết Telegram Chat ID vào hồ sơ người dùng kèm mã xác thực 1 lần (chống chiếm quyền)
 alter table public.profiles
-  add column if not exists telegram_chat_id bigint unique;
   add column if not exists telegram_chat_id bigint unique,
   add column if not exists telegram_link_code text,
   add column if not exists telegram_link_expires_at timestamptz;

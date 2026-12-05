@@ -1,0 +1,301 @@
+import React, { useMemo, useState } from 'react';
+import { Save, Database, RotateCcw, QrCode, Bot } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { SUPPORTED_BANKS } from '../../config/site';
+import { buildVietQrUrl } from '../../lib/format';
+import { Badge } from '../../components/ui/Badge';
+import { FormField, PageHeader } from '../../components/ui/Primitives';
+
+export const AdminSettingsPage: React.FC = () => {
+  const { db, mode, updateSettings, resetDemoData } = useApp();
+  const [form, setForm] = useState(db.settings);
+  const [qrFailed, setQrFailed] = useState(false);
+
+  const previewQrUrl = useMemo(
+    () =>
+      buildVietQrUrl({
+        bankCode: form.bankCode,
+        accountNo: form.accountNo,
+        accountName: form.accountName,
+        amount: 200000,
+        addInfo: `${form.transferPrefix}TEST01`,
+      }),
+    [form.bankCode, form.accountNo, form.accountName, form.transferPrefix],
+  );
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updateSettings(form);
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cài đặt VietQR, Thương hiệu & Kết nối Supabase"
+        subtitle="Tùy chỉnh tài khoản ngân hàng nhận nạp ví tự động, thông báo toàn trang và cấu hình cơ sở dữ liệu."
+      />
+
+      <form onSubmit={handleSave} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          <div className="aurora-card space-y-4 p-6">
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+              Thông tin cửa hàng
+            </h2>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField label="Tên thương hiệu" required>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    required
+                    value={form.brandName}
+                    onChange={(e) => setForm({ ...form, brandName: e.target.value })}
+                    className="aurora-input h-10 w-full px-3 text-sm"
+                  />
+                )}
+              </FormField>
+              <FormField label="Khẩu hiệu (Tagline)">
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    value={form.tagline}
+                    onChange={(e) => setForm({ ...form, tagline: e.target.value })}
+                    className="aurora-input h-10 w-full px-3 text-sm"
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <FormField label="Thông báo chạy trên thanh đầu trang">
+              {(props) => (
+                <input
+                  {...props}
+                  type="text"
+                  value={form.announcement}
+                  onChange={(e) => setForm({ ...form, announcement: e.target.value })}
+                  className="aurora-input h-10 w-full px-3 text-sm"
+                />
+              )}
+            </FormField>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField label="Link Telegram hỗ trợ">
+                {(props) => (
+                  <input
+                    {...props}
+                    type="url"
+                    value={form.supportTelegram}
+                    onChange={(e) => setForm({ ...form, supportTelegram: e.target.value })}
+                    className="aurora-input h-10 w-full px-3 text-sm"
+                  />
+                )}
+              </FormField>
+              <FormField label="Link Cộng đồng Discord">
+                {(props) => (
+                  <input
+                    {...props}
+                    type="url"
+                    value={form.supportDiscord}
+                    onChange={(e) => setForm({ ...form, supportDiscord: e.target.value })}
+                    className="aurora-input h-10 w-full px-3 text-sm"
+                  />
+                )}
+              </FormField>
+            </div>
+          </div>
+
+          <div className="aurora-card space-y-4 p-6">
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+              Tài khoản ngân hàng nhận nạp VietQR
+            </h2>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField label="Ngân hàng nhận tiền">
+                {(props) => (
+                  <select
+                    {...props}
+                    value={form.bankCode}
+                    onChange={(e) => {
+                      const bank = SUPPORTED_BANKS.find((b) => b.code === e.target.value);
+                      setForm({
+                        ...form,
+                        bankCode: e.target.value,
+                        bankName: bank?.name ?? e.target.value,
+                      });
+                      setQrFailed(false);
+                    }}
+                    className="aurora-input h-10 w-full px-3 text-sm"
+                  >
+                    {SUPPORTED_BANKS.map((b) => (
+                      <option key={b.code} value={b.code}>
+                        {b.name} ({b.code})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label="Số tài khoản" required>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    required
+                    value={form.accountNo}
+                    onChange={(e) => {
+                      setForm({ ...form, accountNo: e.target.value.trim() });
+                      setQrFailed(false);
+                    }}
+                    className="aurora-input h-10 w-full px-3 font-mono-code text-sm"
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField label="Tên chủ tài khoản (không dấu)" required>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    required
+                    value={form.accountName}
+                    onChange={(e) => {
+                      setForm({ ...form, accountName: e.target.value.toUpperCase() });
+                      setQrFailed(false);
+                    }}
+                    className="aurora-input h-10 w-full px-3 text-sm uppercase"
+                  />
+                )}
+              </FormField>
+              <FormField label="Tiền tố nội dung chuyển khoản" required>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    required
+                    value={form.transferPrefix}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        transferPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                      })
+                    }
+                    className="aurora-input h-10 w-full px-3 font-mono-code text-sm uppercase"
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="submit"
+                className="btn-aurora inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold"
+              >
+                <Save aria-hidden="true" className="h-4 w-4" />
+                <span>Lưu cấu hình</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-6 lg:col-span-4">
+          <div className="aurora-spotlight p-5 text-center">
+            <p className="font-mono-code text-xs font-semibold text-[var(--accent-primary-text)]">
+              XEM TRƯỚC VIETQR
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">Mẫu nạp thử 200.000 ₫</p>
+            <div className="mx-auto mt-4 flex max-w-[220px] items-center justify-center rounded-2xl border border-[var(--accent-primary-border)] bg-white p-2.5 shadow-sm">
+              {!qrFailed ? (
+                <img
+                  src={previewQrUrl}
+                  alt={`Xem trước mã VietQR ngân hàng ${form.bankCode}`}
+                  width={200}
+                  height={200}
+                  onError={() => setQrFailed(true)}
+                  className="aspect-square w-full rounded-xl bg-white object-contain"
+                />
+              ) : (
+                <div className="flex aspect-square w-full flex-col items-center justify-center rounded-xl bg-white p-4">
+                  <QrCode aria-hidden="true" className="h-14 w-14 text-[var(--ink-primary)]" />
+                  <p className="mt-2 font-mono-code text-xs text-[var(--ink-muted)]">
+                    {form.bankCode} / {form.accountNo}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="aurora-card space-y-3 p-5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
+                <Database aria-hidden="true" className="h-4 w-4 text-[var(--accent-indigo)]" />
+                <span>Kết nối Supabase</span>
+              </span>
+              <Badge tone={mode === 'supabase' ? 'ok' : 'brand'}>
+                {mode === 'supabase' ? 'Production' : 'Demo Local'}
+              </Badge>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+              Để kích hoạt Supabase thật (Auth + PostgreSQL + Private Releases Storage), hãy sao
+              chép{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">.env.example</code> thành{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">.env</code>, điền{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">VITE_SUPABASE_URL</code>{' '}
+              &amp;{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">
+                VITE_SUPABASE_ANON_KEY
+              </code>{' '}
+              rồi chạy file{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">supabase/schema.sql</code>
+              .
+            </p>
+
+            {mode === 'demo' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm('Khôi phục toàn bộ dữ liệu mẫu Demo về trạng thái ban đầu?')
+                  ) {
+                    resetDemoData();
+                  }
+                }}
+                className="btn-boutique flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold"
+              >
+                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Khôi phục dữ liệu mẫu</span>
+              </button>
+            ) : null}
+          </div>
+
+          <div className="aurora-card space-y-3 p-5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
+                <Bot aria-hidden="true" className="h-4 w-4 text-[#7c3aed]" />
+                <span>Bot Telegram hỗ trợ</span>
+              </span>
+              <Badge tone="neutral">telegram-bot/</Badge>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+              Chạy trợ lý tự động hỗ trợ khách hàng (FAQ, xem tool, trạng thái live, tạo ảnh VietQR,
+              ticket 2 chiều) và duyệt nạp VietQR ngay trên Telegram.
+            </p>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono-code text-[11px] text-[var(--accent-primary-text)]">
+              <p>cd telegram-bot</p>
+              <p>npm install &amp;&amp; npm run dev</p>
+            </div>
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              Lệnh Admin nhanh: <code className="font-mono-code text-[var(--ink-secondary)]">/admin</code>,{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">/pending</code>,{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">/status</code>,{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">/traloi</code>,{' '}
+              <code className="font-mono-code text-[var(--ink-secondary)]">/broadcast</code>.
+            </p>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+};
